@@ -454,9 +454,16 @@ class Api(private val prefs: Prefs) {
         val a = o.optJSONArray("models") ?: JSONArray()
         return o.optString("defaultModel") to (0 until a.length()).map {
             val m = a.getJSONObject(it)
-            ModelInfo(m.optString("model"), m.optString("id"), m.optString("label"), m.optString("family"),
-                m.optString("level"), m.optString("level"), m.optString("desc"), m.optString("tag"),
-                if (m.isNull("remaining")) null else m.optDouble("remaining"), m.optString("reset"), m.optBoolean("grouped"))
+            val rawFamily = m.optString("family")
+            val rawLevel = m.optString("level")
+            val label = m.optString("label")
+            val grouped = m.optBoolean("grouped")
+            val orchMatch = if (!grouped && rawLevel.isBlank()) Regex("^Orchestrator\\s*\\(([^)]+)\\)$", RegexOption.IGNORE_CASE).matchEntire(label.trim()) else null
+            val family = if (orchMatch != null) "Orchestrator" else rawFamily
+            val level = orchMatch?.groupValues?.get(1)?.trim() ?: rawLevel
+            ModelInfo(m.optString("model"), m.optString("id"), label, family,
+                level, level, m.optString("desc"), m.optString("tag"),
+                if (m.isNull("remaining")) null else m.optDouble("remaining"), m.optString("reset"), grouped)
         }
         }
     }

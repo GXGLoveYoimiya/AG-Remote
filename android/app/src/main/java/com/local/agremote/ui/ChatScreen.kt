@@ -458,13 +458,28 @@ private fun ShimmerText(text: String) {
 @Composable
 internal fun ModelSheet(models: List<ModelInfo>, selected: String, onPick: (String) -> Unit, onClose: () -> Unit) {
     val families = remember(models) { models.groupBy { it.family }.toList() }
-    // 有思考强度分组的放上面，Antigravity 没归组的放进“更多模型”
-    fun isMain(levels: List<ModelInfo>) = levels.first().grouped
-    val main = families.filter { isMain(it.second) }
+    // 标注 New 的放主界面（若无 tag 则沿用 grouped 分组），Leaving Soon / Notice 等归入“更多模型”
+    fun isMain(levels: List<ModelInfo>): Boolean {
+        val tag = levels.first().tag.trim()
+        return when {
+            tag.equals("New", ignoreCase = true) -> true
+            tag.isNotEmpty() -> false
+            else -> levels.first().grouped
+        }
+    }
+    fun familyRank(fam: String): Int = when {
+        fam.startsWith("Gemini", ignoreCase = true) -> 0
+        fam.equals("Orchestrator", ignoreCase = true) -> 1
+        fam.startsWith("Claude", ignoreCase = true) -> 2
+        else -> 3
+    }
+    fun isCombo(levels: List<ModelInfo>) = !levels.first().grouped && levels.size > 1
+    val main = families.filter { isMain(it.second) }.sortedBy { familyRank(it.first) }
     val more = families.filter { !isMain(it.second) }
     val cur = models.find { it.model == selected }
     val curLevels = families.find { it.first == cur?.family }?.second ?: emptyList()
     var page by remember { mutableStateOf("main") }
+    var comboFamily by remember { mutableStateOf("") }
 
     // 换系列时尽量保持同样的思考强度
     fun pickFamily(levels: List<ModelInfo>) {
@@ -479,7 +494,7 @@ internal fun ModelSheet(models: List<ModelInfo>, selected: String, onPick: (Stri
                 IconButton(onClick = { if (page == "main") onClose() else page = "main" }, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(if (page == "main") Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, "关闭")
                 }
-                Text(when (page) { "levels" -> "Thinking"; "more" -> tr("更多"); else -> tr("选择模型") },
+                Text(when (page) { "levels" -> "Thinking"; "more" -> tr("更多"); "combo" -> comboFamily; else -> tr("选择模型") },
                     Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
             if (models.isEmpty()) Text(tr("读取中…"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -490,12 +505,24 @@ internal fun ModelSheet(models: List<ModelInfo>, selected: String, onPick: (Stri
                         Group {
                             main.forEachIndexed { k, (fam, levels) ->
                                 if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                OptionRow(fam, levels.first().desc, levels.first().tag, fam == cur?.family) { pickFamily(levels); onClose() }
+                                if (isCombo(levels)) {
+                                    val picked = if (fam == cur?.family) cur?.level.orEmpty() else ""
+                                    ComboRow(fam, levels.first().tag, picked) { comboFamily = fam; page = "combo" }
+                                } else {
+                                    OptionRow(fam, levels.first().desc, levels.first().tag, fam == cur?.family) { pickFamily(levels); onClose() }
+                                }
                             }
                         }
-                        if (curLevels.size > 1) Group { NavRow(tr("思考强度"), cur?.level ?: "") { page = "levels" } }
+                        if (curLevels.size > 1 && cur?.grouped == true) Group { NavRow(tr("思考强度"), cur.level) { page = "levels" } }
                         if (more.isNotEmpty()) Group {
                             NavRow(tr("更多模型"), if (more.any { it.first == cur?.family }) cur?.family ?: "" else "") { page = "more" }
+                        }
+                    }
+                    "combo" -> Group {
+                        val items = families.find { it.first == comboFamily }?.second ?: emptyList()
+                        items.forEachIndexed { k, m ->
+                            if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            OptionRow(m.level.ifBlank { m.label }, m.desc, "", m.model == selected) { onPick(m.model); onClose() }
                         }
                     }
                     "levels" -> Group {
@@ -524,22 +551,41 @@ private fun Group(content: @Composable () -> Unit) {
 }
 
 @Composable
+private fun TagPill(tag: String) {
+    if (tag.isBlank()) return
+    Spacer(Modifier.width(8.dp))
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(50)) {
+        Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
 private fun OptionRow(title: String, desc: String, tag: String, checked: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                if (tag.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(50)) {
-                        Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                TagPill(tag)
             }
             if (desc.isNotBlank()) Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (checked) Icon(Icons.Rounded.Check, "已选", tint = iconInk())
+    }
+}
+
+@Composable
+private fun ComboRow(title: String, tag: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            TagPill(tag)
+        }
+        if (value.isNotBlank()) {
+            Text(value, Modifier.padding(end = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

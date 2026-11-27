@@ -811,6 +811,8 @@ function groupOf(d, c) {
       if (id === `${key}-${t.thinkingSuffix}`) return { family: g.displayName || key, level: t.thinkingDisplayName || t.thinkingSuffix, grouped: true };
     }
   }
+  const orch = /^Orchestrator\s*\(([^)]+)\)$/i.exec(c.label || '');
+  if (orch) return { family: 'Orchestrator', level: orch[1].trim(), grouped: false };
   return { family: c.label, level: '', grouped: false };
 }
 
