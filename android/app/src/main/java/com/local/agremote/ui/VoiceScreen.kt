@@ -212,7 +212,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         shadowElevation = 3.dp, modifier = Modifier.height(44.dp)) {
                         Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(vm.modelChipLabel(selected), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            Text(vm.modelChipLabel(selected).replace("\n", " · "), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             Spacer(Modifier.width(4.dp))
                             Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(16.dp))
                         }

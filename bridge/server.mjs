@@ -795,12 +795,74 @@ async function getSteps(id, offset = 0, limit = 0) {
 
 // ---------------- 模型 / 账户 ----------------
 let modelCache = { at: 0, data: null };
+let rolesCache = { at: 0, data: null };
+
+const EFFORT_SUFFIX = /-(low|medium|high|xhigh|max)$/;
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+function isOrchestratorModelId(id) {
+  return id === 'gemini-pro-coordinator' || id === 'gemini-pro-orchestrator' || String(id || '').startsWith('gemini-pro-orchestrator-');
+}
 
 async function modelData() {
   if (modelCache.data && Date.now() - modelCache.at < 30000) return modelCache.data;
   const d = await rpc('GetCascadeModelConfigData', {});
   modelCache = { at: Date.now(), data: d };
   return d;
+}
+
+async function orchestratorRoles() {
+  if (rolesCache.data && Date.now() - rolesCache.at < 300_000) return rolesCache.data;
+  let data = { orchestrators: [], executors: [] };
+  try {
+    const r = await rpc('GetMendelFlags', {}, 10000);
+    const exps = r?.experimentConfig?.experiments || [];
+    const hit = exps.find(e => e.keyString === 'orchestrator-model-roles' && !e.disabled);
+    const raw = hit?.string ?? hit?.payload?.value ?? '';
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.orchestrators) && Array.isArray(parsed?.executors)) {
+        data = { orchestrators: parsed.orchestrators.map(String), executors: parsed.executors.map(String) };
+      }
+    }
+  } catch (e) { log('读取 orchestrator-model-roles 失败', e.message); }
+  rolesCache = { at: Date.now(), data };
+  return data;
+}
+
+function pickRoleDefault(configs, roleBases) {
+  const effortOf = c => EFFORT_SUFFIX.exec(c.modelId || '')?.[1] || '';
+  for (const base of roleBases) {
+    const matches = configs.filter(c => c.modelId && !isOrchestratorModelId(c.modelId) && c.modelId.replace(EFFORT_SUFFIX, '') === base && c.modelOrAlias?.model);
+    if (matches.length) {
+      const high = matches.find(c => effortOf(c) === 'high');
+      if (high) return high.modelOrAlias.model;
+      return matches.reduce((a, b) => EFFORT_ORDER.indexOf(effortOf(b)) > EFFORT_ORDER.indexOf(effortOf(a)) ? b : a).modelOrAlias.model;
+    }
+  }
+  return '';
+}
+
+async function resolveOrchestratorPair(model) {
+  if (!model) return null;
+  const d = await modelData().catch(() => null);
+  const configs = d?.clientModelConfigs || [];
+  const picked = configs.find(c => c.modelOrAlias?.model === model);
+  if (!picked || !isOrchestratorModelId(picked.modelId || '')) return null;
+  const roles = await orchestratorRoles();
+  if (!roles.orchestrators.length || !roles.executors.length) return null;
+  const st = jetbox || await freshJetbox().catch(() => null);
+  const us = st?.userConfig?.userSettings || {};
+  const inRole = (m, bases) => {
+    const c = configs.find(x => x.modelOrAlias?.model === m);
+    return c && c.modelId && !isOrchestratorModelId(c.modelId) && bases.includes(c.modelId.replace(EFFORT_SUFFIX, ''));
+  };
+  const planner = (us.orchestratorModel && inRole(us.orchestratorModel, roles.orchestrators))
+    ? us.orchestratorModel : pickRoleDefault(configs, roles.orchestrators);
+  const executor = (us.orchestratorExecutorModel && inRole(us.orchestratorExecutorModel, roles.executors))
+    ? us.orchestratorExecutorModel : pickRoleDefault(configs, roles.executors);
+  if (!planner || !executor) return null;
+  return planner === executor ? { planModel: planner, executionModel: '' } : { planModel: planner, executionModel: executor };
 }
 
 /** 全部按 Antigravity 给的数据分组：groupedModels 里有系列名和思考强度名，没进分组的模型单独成项。 */
@@ -838,7 +900,8 @@ async function listModels() {
       images: !!c.supportsImages,
     };
   });
-  return { defaultModel: d.defaultOverrideModelConfig?.modelOrAlias?.model || models[0]?.model || '', models };
+  const roles = await orchestratorRoles();
+  return { defaultModel: d.defaultOverrideModelConfig?.modelOrAlias?.model || models[0]?.model || '', models, orchestratorRoles: roles };
 }
 
 const MCP_CONFIG_FILE = join(process.env.USERPROFILE || '', '.gemini', 'config', 'mcp_config.json');
@@ -1018,7 +1081,11 @@ async function sendMessage(id, text, model, attachments, mentions, delivery) {
     const r = await rpc('GetCascadeTrajectorySteps', { cascadeId: id }, 30000);
     const lastUser = [...(r.steps || [])].reverse().find(s => s.userInput?.userConfig);
     const cfg = structuredClone(lastUser?.userInput.userConfig || {});
-    cfg.plannerConfig = { ...(cfg.plannerConfig || {}), planModel: model };
+    const pair = await resolveOrchestratorPair(model);
+    const pc = { ...(cfg.plannerConfig || {}), planModel: pair ? pair.planModel : model };
+    if (pair?.executionModel) pc.planExecuteConfig = { executionModel: pair.executionModel };
+    else delete pc.planExecuteConfig;
+    cfg.plannerConfig = pc;
     body.cascadeConfig = cfg;
   }
   await rpc('SendUserCascadeMessage', body, 30000);
@@ -1465,7 +1532,12 @@ async function newConversation(text, model, attachments, preset, projectId, ment
   if (preset) await annotate(cid, { permissionPreset: preset }).catch(e => log('设置权限预设失败', e.message));
   if (projectId) await setConversationProject(cid, projectId).catch(e => log('加入项目失败', e.message));
   const body = { cascadeId: cid, items: [...await mentionItems(mentions), { text }], clientMessageId: randomUUID() };
-  if (model) body.cascadeConfig = { plannerConfig: { planModel: model } };
+  if (model) {
+    const pair = await resolveOrchestratorPair(model);
+    const pc = { planModel: pair ? pair.planModel : model };
+    if (pair?.executionModel) pc.planExecuteConfig = { executionModel: pair.executionModel };
+    body.cascadeConfig = { plannerConfig: pc };
+  }
   const media = toMedia(attachments);
   if (media.length) body.media = media;
   await rpc('SendUserCascadeMessage', body, 30000);
@@ -1836,6 +1908,8 @@ function syncInfo(st = jetbox) {
   return {
     model: st?.appState?.lastSelectedAgentModel || '',
     permissionPreset: st?.userConfig?.userSettings?.permissionPreset || '',
+    orchestratorModel: st?.userConfig?.userSettings?.orchestratorModel || '',
+    orchestratorExecutorModel: st?.userConfig?.userSettings?.orchestratorExecutorModel || '',
     plugins: Object.values(st?.userConfig?.plugins || {}).map(x => x?.installedFrom?.id).filter(Boolean),
     voice: voiceSettings(st),
   };
@@ -1902,8 +1976,19 @@ async function writeSync(b) {
     st.appState = { ...(st.appState || {}), lastSelectedAgentModel: String(b.model) };
     await rpc('JetboxWriteState', { appState: st.appState });
   }
-  if (b.permissionPreset) {
-    st.userConfig = { ...(st.userConfig || {}), userSettings: { ...(st.userConfig?.userSettings || {}), permissionPreset: String(b.permissionPreset) } };
+  const hasUs = Boolean(b.permissionPreset) || typeof b.orchestratorModel === 'string' || typeof b.orchestratorExecutorModel === 'string';
+  if (hasUs) {
+    const us = { ...(st.userConfig?.userSettings || {}) };
+    if (b.permissionPreset) us.permissionPreset = String(b.permissionPreset);
+    if (typeof b.orchestratorModel === 'string') {
+      if (b.orchestratorModel) us.orchestratorModel = b.orchestratorModel;
+      else delete us.orchestratorModel;
+    }
+    if (typeof b.orchestratorExecutorModel === 'string') {
+      if (b.orchestratorExecutorModel) us.orchestratorExecutorModel = b.orchestratorExecutorModel;
+      else delete us.orchestratorExecutorModel;
+    }
+    st.userConfig = { ...(st.userConfig || {}), userSettings: us };
     await rpc('JetboxWriteState', { userConfig: st.userConfig });
   }
   jetbox = st;

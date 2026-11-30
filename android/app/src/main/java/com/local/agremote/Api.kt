@@ -131,6 +131,24 @@ data class ModelInfo(
     val grouped: Boolean = true, // Antigravity 有没有把它归进带思考强度的系列
 )
 
+data class OrchestratorRoles(
+    val orchestrators: List<String> = emptyList(),
+    val executors: List<String> = emptyList(),
+)
+
+data class ModelsPayload(
+    val defaultModel: String,
+    val models: List<ModelInfo>,
+    val orchestratorRoles: OrchestratorRoles = OrchestratorRoles(),
+)
+
+data class SyncState(
+    val model: String = "",
+    val preset: String = "",
+    val orchestratorModel: String = "",
+    val orchestratorExecutorModel: String = "",
+)
+
 /** Antigravity 官方额度汇总里的一个限额（每周 / 5 小时）。 */
 data class QuotaBucket(val name: String, val window: String, val remaining: Double, val reset: String, val desc: String)
 
@@ -443,16 +461,16 @@ class Api(private val prefs: Prefs) {
     suspend fun annotate(id: String, body: JSONObject) { post("/api/conversations/$id/annotate", body) }
     suspend fun delete(id: String) { post("/api/conversations/$id/delete", JSONObject()) }
 
-    suspend fun models(): Pair<String, List<ModelInfo>> {
+    suspend fun models(): ModelsPayload {
         val o = call(req("/api/models").build())
         prefs.modelsJson = o.toString()
         return parseModels(o)
     }
 
     companion object {
-        fun parseModels(o: JSONObject): Pair<String, List<ModelInfo>> {
+        fun parseModels(o: JSONObject): ModelsPayload {
         val a = o.optJSONArray("models") ?: JSONArray()
-        return o.optString("defaultModel") to (0 until a.length()).map {
+        val list = (0 until a.length()).map {
             val m = a.getJSONObject(it)
             val rawFamily = m.optString("family")
             val rawLevel = m.optString("level")
@@ -465,6 +483,16 @@ class Api(private val prefs: Prefs) {
                 level, level, m.optString("desc"), m.optString("tag"),
                 if (m.isNull("remaining")) null else m.optDouble("remaining"), m.optString("reset"), grouped)
         }
+        val ro = o.optJSONObject("orchestratorRoles")
+        fun strArr(k: String): List<String> {
+            val arr = ro?.optJSONArray(k) ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        }
+        return ModelsPayload(
+            defaultModel = o.optString("defaultModel"),
+            models = list,
+            orchestratorRoles = OrchestratorRoles(strArr("orchestrators"), strArr("executors")),
+        )
         }
     }
 
@@ -686,14 +714,26 @@ class Api(private val prefs: Prefs) {
     }
 
     // ---------- 和电脑同步：当前模型、权限 ----------
-    suspend fun sync(): Pair<String, String> {
+    suspend fun sync(): SyncState {
         val o = call(req("/api/sync").build())
-        return o.optString("model") to o.optString("permissionPreset")
+        return SyncState(
+            model = o.optString("model"),
+            preset = o.optString("permissionPreset"),
+            orchestratorModel = o.optString("orchestratorModel"),
+            orchestratorExecutorModel = o.optString("orchestratorExecutorModel"),
+        )
     }
-    suspend fun setSync(model: String? = null, preset: String? = null) {
+    suspend fun setSync(
+        model: String? = null,
+        preset: String? = null,
+        orchestratorModel: String? = null,
+        orchestratorExecutorModel: String? = null,
+    ) {
         val b = JSONObject()
         model?.let { b.put("model", it) }
         preset?.let { b.put("permissionPreset", it) }
+        orchestratorModel?.let { b.put("orchestratorModel", it) }
+        orchestratorExecutorModel?.let { b.put("orchestratorExecutorModel", it) }
         post("/api/sync", b)
     }
 

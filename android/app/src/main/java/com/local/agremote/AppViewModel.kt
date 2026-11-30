@@ -59,9 +59,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val chat = _chat.asStateFlow()
 
     // 先用上次存下的模型列表，打开 App 就能显示具体模型
-    private val _models = MutableStateFlow(runCatching { Api.parseModels(JSONObject(prefs.modelsJson)).second }.getOrElse { emptyList() })
+    private val cachedModels = runCatching { Api.parseModels(JSONObject(prefs.modelsJson)) }.getOrNull()
+    private val _models = MutableStateFlow(cachedModels?.models ?: emptyList())
     val models = _models.asStateFlow()
-    private var defaultModel = runCatching { JSONObject(prefs.modelsJson).optString("defaultModel") }.getOrElse { "" }
+    private var defaultModel = cachedModels?.defaultModel ?: ""
+
+    private val _orchestratorRoles = MutableStateFlow(cachedModels?.orchestratorRoles ?: OrchestratorRoles())
+    val orchestratorRoles = _orchestratorRoles.asStateFlow()
+    private val _orchestratorModel = MutableStateFlow("")
+    val orchestratorModel = _orchestratorModel.asStateFlow()
+    private val _orchestratorExecutorModel = MutableStateFlow("")
+    val orchestratorExecutorModel = _orchestratorExecutorModel.asStateFlow()
 
     /** 当前聊天里选中的模型（枚举名）。 */
     private val _selected = MutableStateFlow(prefs.model.ifBlank { defaultModel })
@@ -494,20 +502,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadSync() {
         viewModelScope.launch {
-            runCatching { api.sync() }.onSuccess { (m, p) -> applySync(m, p) }
+            runCatching { api.sync() }.onSuccess { applySync(it) }
         }
     }
 
     /** 电脑那边的选择变了：权限和模型都默认实时跟随电脑（新对话和已有对话都同步）。 */
-    private fun applySync(model: String, preset: String) {
-        if (preset.isNotBlank()) _preset.value = preset
-        if (model.isNotBlank()) {
-            pcModel = model
-            if (_selected.value != model) {
-                _selected.value = model
-                prefs.model = model
+    private fun applySync(st: SyncState) {
+        if (st.preset.isNotBlank()) _preset.value = st.preset
+        if (st.model.isNotBlank()) {
+            pcModel = st.model
+            if (_selected.value != st.model) {
+                _selected.value = st.model
+                prefs.model = st.model
             }
         }
+        _orchestratorModel.value = st.orchestratorModel
+        _orchestratorExecutorModel.value = st.orchestratorExecutorModel
     }
 
     private val _skills = MutableStateFlow<List<Skill>>(emptyList())
@@ -827,7 +837,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                             }
                             "sync" -> withContext(Dispatchers.Main) {
-                                applySync(ev.optString("model"), ev.optString("permissionPreset"))
+                                applySync(
+                                    SyncState(
+                                        model = ev.optString("model"),
+                                        preset = ev.optString("permissionPreset"),
+                                        orchestratorModel = ev.optString("orchestratorModel"),
+                                        orchestratorExecutorModel = ev.optString("orchestratorExecutorModel"),
+                                    )
+                                )
                                 ev.optJSONObject("voice")?.let { v -> _voiceCfg.value = _voiceCfg.value.copy(settings = parseVoiceSettings(v)) }
                                 if (_market.value != null) loadMarket()
                             }
@@ -923,9 +940,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (modelsLoading) return
         modelsLoading = true
         viewModelScope.launch {
-            runCatching { api.models() }.also { modelsLoading = false }.onSuccess { (def, list) ->
+            runCatching { api.models() }.also { modelsLoading = false }.onSuccess { (def, list, roles) ->
                 defaultModel = def
                 _models.value = list
+                _orchestratorRoles.value = roles
                 val preferred = pcModel.takeIf { m -> m.isNotBlank() && list.any { it.model == m } }
                 if (preferred != null) {
                     _selected.value = preferred
@@ -936,6 +954,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    fun isOrchestratorModel(m: ModelInfo?): Boolean =
+        m != null && (m.id == "gemini-pro-coordinator" || m.id == "gemini-pro-orchestrator" || m.id.startsWith("gemini-pro-orchestrator-"))
+
+    private fun orchestratorEntryModel(): String? = _models.value.firstOrNull { isOrchestratorModel(it) }?.model
 
     fun pickModel(model: String) {
         val old = _selected.value
@@ -950,6 +973,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (_selected.value == model && old.isNotBlank()) { _selected.value = old; prefs.model = old; pcModel = old }
                 }
         } // 电脑上的选择也跟着变
+    }
+
+    fun pickOrchestratorModel(model: String) {
+        val oldOrch = _orchestratorModel.value
+        val oldSel = _selected.value
+        val cur = _models.value.find { it.model == oldSel }
+        val switchTo = if (!isOrchestratorModel(cur)) orchestratorEntryModel() else null
+        _orchestratorModel.value = model
+        if (switchTo != null) {
+            _selected.value = switchTo; userPicked = true; prefs.model = switchTo; pcModel = switchTo
+        }
+        viewModelScope.launch {
+            runCatching { api.setSync(model = switchTo, orchestratorModel = model) }
+                .onFailure {
+                    _toast.tryEmit("同步模型到电脑失败：" + err(it))
+                    if (_orchestratorModel.value == model) _orchestratorModel.value = oldOrch
+                    if (switchTo != null && _selected.value == switchTo && oldSel.isNotBlank()) {
+                        _selected.value = oldSel; prefs.model = oldSel; pcModel = oldSel
+                    }
+                }
+        }
+    }
+
+    fun pickOrchestratorExecutorModel(model: String) {
+        val oldExec = _orchestratorExecutorModel.value
+        val oldSel = _selected.value
+        val cur = _models.value.find { it.model == oldSel }
+        val switchTo = if (!isOrchestratorModel(cur)) orchestratorEntryModel() else null
+        _orchestratorExecutorModel.value = model
+        if (switchTo != null) {
+            _selected.value = switchTo; userPicked = true; prefs.model = switchTo; pcModel = switchTo
+        }
+        viewModelScope.launch {
+            runCatching { api.setSync(model = switchTo, orchestratorExecutorModel = model) }
+                .onFailure {
+                    _toast.tryEmit("同步模型到电脑失败：" + err(it))
+                    if (_orchestratorExecutorModel.value == model) _orchestratorExecutorModel.value = oldExec
+                    if (switchTo != null && _selected.value == switchTo && oldSel.isNotBlank()) {
+                        _selected.value = oldSel; prefs.model = oldSel; pcModel = oldSel
+                    }
+                }
+        }
     }
 
     fun loadAccount() {
@@ -1603,13 +1668,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (cid != null && cid != _chat.value.id) openChat(cid) else cid?.let { reloadChat(it, full = false) }
     }
 
-    /** 输入栏上的短名字：去掉品牌前缀，比如“Hydrogen Medium”“Opus 5.5”。 */
+    private fun effectiveOrchestratorPlanner(): ModelInfo? {
+        val list = _models.value
+        val bases = _orchestratorRoles.value.orchestrators
+        if (bases.isEmpty()) return null
+        val suffix = Regex("-(low|medium|high|xhigh|max)$")
+        val order = listOf("low", "medium", "high", "xhigh", "max")
+        val candidates = list.filter { !isOrchestratorModel(it) && it.id.isNotBlank() && bases.contains(it.id.replace(suffix, "")) }
+        val explicit = _orchestratorModel.value.takeIf { it.isNotBlank() }?.let { m -> candidates.find { it.model == m } }
+        if (explicit != null) return explicit
+        for (b in bases) {
+            val fam = candidates.filter { it.id.replace(suffix, "") == b }
+            if (fam.isNotEmpty()) {
+                return fam.find { suffix.find(it.id)?.groupValues?.get(1) == "high" }
+                    ?: fam.maxByOrNull { order.indexOf(suffix.find(it.id)?.groupValues?.get(1) ?: "") }
+            }
+        }
+        return null
+    }
+
+    /** 输入栏上的短名字：去掉品牌前缀，比如“Hydrogen Medium”“Opus 5.5”；Orchestrator 用两行展示。 */
     fun modelChipLabel(model: String): String = _models.value.find { it.model == model }?.let {
+        if (isOrchestratorModel(it)) {
+            val planner = effectiveOrchestratorPlanner()
+            val short = planner?.family?.replace(Regex("^(Gemini\\s+[\\d.]+|Gemini|Claude)\\s+", RegexOption.IGNORE_CASE), "")?.ifBlank { planner.family }
+            val detail = listOfNotNull(short?.takeIf { s -> s.isNotBlank() }, planner?.level?.takeIf { l -> l.isNotBlank() }).joinToString(" ")
+            return@let if (detail.isNotBlank()) "Orchestrator\n$detail" else "Orchestrator"
+        }
         val full = if (it.level.isNotBlank()) "${it.family} ${it.level}" else it.family
         full.replace(Regex("^(Gemini\\s+[\\d.]+|Gemini|Claude)\\s+", RegexOption.IGNORE_CASE), "").ifBlank { full }
     } ?: "模型"
 
     fun modelLabel(model: String): String = _models.value.find { it.model == model }?.let {
+        if (isOrchestratorModel(it)) {
+            val planner = effectiveOrchestratorPlanner()
+            return@let when {
+                planner != null && planner.levelZh.isNotBlank() -> "Orchestrator · ${planner.family} · ${planner.levelZh}"
+                planner != null -> "Orchestrator · ${planner.family}"
+                else -> "Orchestrator"
+            }
+        }
         if (it.levelZh.isNotBlank()) "${it.family} · ${it.levelZh}" else it.family
     } ?: "选择模型"
 

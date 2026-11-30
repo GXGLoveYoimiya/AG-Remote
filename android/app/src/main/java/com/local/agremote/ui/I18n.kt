@@ -114,7 +114,8 @@ object I18n {
         return raw
     }
 
-    private val zhTW = mapOf(
+    private val zhTW by lazy { buildZhTw() }
+    private fun buildZhTw() = mapOf(
         "已关闭标签页" to "已關閉分頁",
         "字体" to "字型",
         "系统字体" to "系統字型",
@@ -364,7 +365,7 @@ object I18n {
         "选择模型" to "選擇模型", "允许一次" to "允許一次", "本对话允许" to "本對話允許",
         "本项目允许" to "本專案允許", "全局允许" to "全域允許", "拒绝并说明" to "拒絕並說明",
         "思考过程" to "思考過程", "收起思考过程" to "收合思考過程", "思考中" to "思考中", "思考中…" to "思考中…",
-        "个步骤" to "個步驟", "思考强度" to "思考強度", "更多模型" to "更多模型",
+        "个步骤" to "個步驟", "思考强度" to "思考強度", "Orchestrator 模型" to "Orchestrator 模型", "执行器模型" to "執行器模型", "更多模型" to "更多模型",
         "已复制" to "已複製", "已复制网址" to "已複製網址", "已复制命令" to "已複製命令", "已复制输出" to "已複製輸出", "已复制日志" to "已複製日誌",
         "已同步电脑标签页" to "已同步電腦分頁", "发送失败" to "傳送失敗", "操作失败" to "操作失敗", "关闭标签页失败" to "關閉分頁失敗",
         "已保存" to "已儲存", "已删除" to "已刪除", "已归档" to "已封存", "已置顶" to "已釘選", "已取消置顶" to "已取消釘選",
@@ -450,7 +451,8 @@ object I18n {
         "工作区" to "工作區",
     )
 
-    private val zhHK = zhTW + mapOf(
+    private val zhHK by lazy { buildZhHk() }
+    private fun buildZhHk() = zhTW + mapOf(
         "刷新" to "重新整理", "照片" to "相片", "文件" to "檔案", "插件" to "插件",
         "插件市场" to "插件市場", "自定义扩展" to "自訂擴充", "鼠标操控" to "滑鼠操控",
         "后台任务" to "後台任務", "后台推送" to "後台推送", "消息推送" to "訊息推送",
@@ -466,7 +468,8 @@ object I18n {
         "正在发送…" to "正在發送…", "输入或长按说话" to "輸入或長按講嘢",
     )
 
-    private val ja = mapOf(
+    private val ja by lazy { buildJa() }
+    private fun buildJa() = mapOf(
         "已关闭标签页" to "タブを閉じました",
         "字体" to "フォント",
         "系统字体" to "システムフォント",
@@ -711,7 +714,7 @@ object I18n {
         "选择模型" to "モデルを選択", "允许一次" to "今回のみ許可", "本对话允许" to "この会話で許可",
         "本项目允许" to "このプロジェクトで許可", "全局允许" to "常に許可", "拒绝并说明" to "理由を添えて拒否",
         "思考过程" to "思考プロセス", "收起思考过程" to "思考プロセスを閉じる", "思考中" to "思考中", "思考中…" to "思考中…",
-        "个步骤" to "ステップ", "思考强度" to "思考レベル", "更多模型" to "その他のモデル",
+        "个步骤" to "ステップ", "思考强度" to "思考レベル", "Orchestrator 模型" to "Orchestrator モデル", "执行器模型" to "エグゼキューターモデル", "更多模型" to "その他のモデル",
         "已复制" to "コピーしました", "已复制网址" to "URLをコピーしました", "已复制命令" to "コマンドをコピーしました", "已复制输出" to "出力をコピーしました", "已复制日志" to "ログをコピーしました",
         "已同步电脑标签页" to "PCのタブを同期しました", "发送失败" to "送信失敗", "操作失败" to "操作失敗", "关闭标签页失败" to "タブを閉じられませんでした",
         "已保存" to "保存しました", "已删除" to "削除しました", "已归档" to "アーカイブしました", "已置顶" to "ピン留めしました", "已取消置顶" to "ピン留めを解除しました",
@@ -795,7 +798,8 @@ object I18n {
         "工作区" to "ワークスペース",
     )
 
-    private val en = mapOf(
+    private val en by lazy { buildEn() }
+    private fun buildEn() = mapOf(
         "已关闭标签页" to "Tab closed",
         "字体" to "Font",
         "系统字体" to "System font",
@@ -1040,7 +1044,7 @@ object I18n {
         "选择模型" to "Select Model", "允许一次" to "Allow Once", "本对话允许" to "Allow in Chat",
         "本项目允许" to "Allow in Project", "全局允许" to "Allow Always", "拒绝并说明" to "Deny with Reason",
         "思考过程" to "Thinking Process", "收起思考过程" to "Hide Thinking", "思考中" to "Thinking", "思考中…" to "Thinking…",
-        "个步骤" to "steps", "思考强度" to "Thinking Level", "更多模型" to "More Models",
+        "个步骤" to "steps", "思考强度" to "Thinking Level", "Orchestrator 模型" to "Orchestrator Model", "执行器模型" to "Executor Model", "更多模型" to "More Models",
         "已复制" to "Copied", "已复制网址" to "URL copied", "已复制命令" to "Command copied", "已复制输出" to "Output copied", "已复制日志" to "Log copied",
         "已同步电脑标签页" to "PC tabs synced", "发送失败" to "Send failed", "操作失败" to "Action failed", "关闭标签页失败" to "Failed to close tab",
         "已保存" to "Saved", "已删除" to "Deleted", "已归档" to "Archived", "已置顶" to "Pinned", "已取消置顶" to "Unpinned",
@@ -1124,7 +1128,8 @@ object I18n {
         "工作区" to "Workspace",
     )
 
-    private val ko = en + mapOf(
+    private val ko by lazy { buildKo() }
+    private fun buildKo() = en + mapOf(
         "已关闭标签页" to "탭을 닫았습니다",
         "字体" to "글꼴",
         "系统字体" to "시스템 글꼴",
@@ -1245,6 +1250,8 @@ object I18n {
         "思考中" to "생각",
         "思考中…" to "생각 중…",
         "思考强度" to "생각 수준",
+        "Orchestrator 模型" to "Orchestrator 모델",
+        "执行器模型" to "실행기 모델",
         "思考过程" to "생각 과정",
         "我的配色" to "내 색상",
         "或者自己写…" to "또는 직접 입력…",
@@ -1592,7 +1599,8 @@ object I18n {
         "已刷新" to "새로고침됨",
     )
 
-    private val es = en + mapOf(
+    private val es by lazy { buildEs() }
+    private fun buildEs() = en + mapOf(
         "已关闭标签页" to "Pestaña cerrada",
         "字体" to "Fuente",
         "系统字体" to "Fuente del sistema",
@@ -1718,6 +1726,8 @@ object I18n {
         "思考中" to "Razonamiento",
         "思考中…" to "Pensando…",
         "思考强度" to "Nivel de razonamiento",
+        "Orchestrator 模型" to "Modelo de Orchestrator",
+        "执行器模型" to "Modelo ejecutor",
         "思考过程" to "Proceso de razonamiento",
         "我的配色" to "Mis colores",
         "或者自己写…" to "O escribe la tuya…",
@@ -2071,7 +2081,8 @@ object I18n {
         "已刷新" to "Actualizado",
     )
 
-    private val fr = en + mapOf(
+    private val fr by lazy { buildFr() }
+    private fun buildFr() = en + mapOf(
         "已关闭标签页" to "Onglet fermé",
         "字体" to "Police",
         "系统字体" to "Police système",
@@ -2197,6 +2208,8 @@ object I18n {
         "思考中" to "Réflexion",
         "思考中…" to "Réflexion…",
         "思考强度" to "Niveau de réflexion",
+        "Orchestrator 模型" to "Modèle Orchestrator",
+        "执行器模型" to "Modèle exécuteur",
         "思考过程" to "Raisonnement",
         "我的配色" to "Mes couleurs",
         "或者自己写…" to "Ou écrivez la vôtre…",
@@ -2550,7 +2563,8 @@ object I18n {
         "已刷新" to "Actualisé",
     )
 
-    private val de = en + mapOf(
+    private val de by lazy { buildDe() }
+    private fun buildDe() = en + mapOf(
         "已关闭标签页" to "Tab geschlossen",
         "字体" to "Schriftart",
         "系统字体" to "Systemschrift",
@@ -2676,6 +2690,8 @@ object I18n {
         "思考中" to "Denken",
         "思考中…" to "Denkt nach…",
         "思考强度" to "Denkstufe",
+        "Orchestrator 模型" to "Orchestrator-Modell",
+        "执行器模型" to "Ausführungsmodell",
         "思考过程" to "Denkprozess",
         "我的配色" to "Meine Farben",
         "或者自己写…" to "Oder selbst schreiben…",
@@ -3029,7 +3045,8 @@ object I18n {
         "已刷新" to "Aktualisiert",
     )
 
-    private val ru = en + mapOf(
+    private val ru by lazy { buildRu() }
+    private fun buildRu() = en + mapOf(
         "已关闭标签页" to "Вкладка закрыта",
         "字体" to "Шрифт",
         "系统字体" to "Системный шрифт",
@@ -3155,6 +3172,8 @@ object I18n {
         "思考中" to "Размышление",
         "思考中…" to "Думает…",
         "思考强度" to "Уровень размышлений",
+        "Orchestrator 模型" to "Модель Orchestrator",
+        "执行器模型" to "Модель-исполнитель",
         "思考过程" to "Ход размышлений",
         "我的配色" to "Мои цвета",
         "或者自己写…" to "Или напишите свой вариант…",
@@ -3508,7 +3527,8 @@ object I18n {
         "已刷新" to "Обновлено",
     )
 
-    private val pt = en + mapOf(
+    private val pt by lazy { buildPt() }
+    private fun buildPt() = en + mapOf(
         "已关闭标签页" to "Aba fechada",
         "字体" to "Fonte",
         "系统字体" to "Fonte do sistema",
@@ -3634,6 +3654,8 @@ object I18n {
         "思考中" to "Raciocínio",
         "思考中…" to "Pensando…",
         "思考强度" to "Nível de raciocínio",
+        "Orchestrator 模型" to "Modelo Orchestrator",
+        "执行器模型" to "Modelo executor",
         "思考过程" to "Raciocínio",
         "我的配色" to "Minhas cores",
         "或者自己写…" to "Ou escreva a sua…",
@@ -3987,7 +4009,8 @@ object I18n {
         "已刷新" to "Atualizado",
     )
 
-    private val tables = mapOf(
+    private val tables by lazy { buildTables() }
+    private fun buildTables() = mapOf(
         "zh-TW" to zhTW,
         "zh-HK" to zhHK,
         "ja" to ja,

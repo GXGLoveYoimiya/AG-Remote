@@ -1,9 +1,17 @@
 package com.local.agremote.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import com.local.agremote.OrchestratorRoles
 import androidx.compose.ui.unit.lerp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -195,6 +203,9 @@ fun ChatScreen(
     val list by vm.list.collectAsState()
     val selected by vm.selected.collectAsState()
     val models by vm.models.collectAsState()
+    val orchestratorRoles by vm.orchestratorRoles.collectAsState()
+    val orchestratorModel by vm.orchestratorModel.collectAsState()
+    val orchestratorExecutorModel by vm.orchestratorExecutorModel.collectAsState()
     val account by vm.account.collectAsState()
     val sendingQueuedIds by vm.sendingQueuedIds.collectAsState()
     var pickModel by remember { mutableStateOf(false) }
@@ -378,7 +389,17 @@ fun ChatScreen(
         }
     }
 
-    if (pickModel) ModelSheet(models, selected, onPick = { vm.pickModel(it) }, onClose = { pickModel = false })
+    if (pickModel) ModelSheet(
+        models = models,
+        selected = selected,
+        orchestratorRoles = orchestratorRoles,
+        orchestratorModel = orchestratorModel,
+        orchestratorExecutorModel = orchestratorExecutorModel,
+        onPick = { vm.pickModel(it) },
+        onPickOrchestrator = { vm.pickOrchestratorModel(it) },
+        onPickExecutor = { vm.pickOrchestratorExecutorModel(it) },
+        onClose = { pickModel = false },
+    )
     if (showOverview && s.id != null) {
         OverviewSheet(
             vm = vm,
@@ -453,10 +474,25 @@ private fun ShimmerText(text: String) {
     )
 }
 
-/** 模型选择：主力模型一组，下面是思考强度和更多模型。 */
+/** 模型选择：主力模型一组，下面是思考强度和更多模型；点选不自动关闭，仅点 X 或空白处手动关闭。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ModelSheet(models: List<ModelInfo>, selected: String, onPick: (String) -> Unit, onClose: () -> Unit) {
+internal fun ModelSheet(
+    models: List<ModelInfo>,
+    selected: String,
+    orchestratorRoles: OrchestratorRoles = OrchestratorRoles(),
+    orchestratorModel: String = "",
+    orchestratorExecutorModel: String = "",
+    onPick: (String) -> Unit,
+    onPickOrchestrator: (String) -> Unit = {},
+    onPickExecutor: (String) -> Unit = {},
+    onClose: () -> Unit,
+) {
+    val effortSuffix = remember { Regex("-(low|medium|high|xhigh|max)$") }
+    val effortOrder = remember { listOf("low", "medium", "high", "xhigh", "max") }
+    fun isOrchEntry(m: ModelInfo) =
+        m.id == "gemini-pro-coordinator" || m.id == "gemini-pro-orchestrator" || m.id.startsWith("gemini-pro-orchestrator-")
+
     val families = remember(models) { models.groupBy { it.family }.toList() }
     // 标注 New 的放主界面（若无 tag 则沿用 grouped 分组），Leaving Soon / Notice 等归入“更多模型”
     fun isMain(levels: List<ModelInfo>): Boolean {
@@ -473,13 +509,56 @@ internal fun ModelSheet(models: List<ModelInfo>, selected: String, onPick: (Stri
         fam.startsWith("Claude", ignoreCase = true) -> 2
         else -> 3
     }
-    fun isCombo(levels: List<ModelInfo>) = !levels.first().grouped && levels.size > 1
     val main = families.filter { isMain(it.second) }.sortedBy { familyRank(it.first) }
     val more = families.filter { !isMain(it.second) }
     val cur = models.find { it.model == selected }
+    val curIsOrch = cur != null && isOrchEntry(cur)
     val curLevels = families.find { it.first == cur?.family }?.second ?: emptyList()
+
+    fun roleFamilies(bases: List<String>): List<Pair<String, List<ModelInfo>>> {
+        val out = mutableListOf<Pair<String, List<ModelInfo>>>()
+        for (base in bases) {
+            val matches = models.filter { m ->
+                !isOrchEntry(m) && m.id.isNotBlank() && m.id.replace(effortSuffix, "") == base
+            }
+            if (matches.isNotEmpty()) {
+                matches.groupBy { it.family }.forEach { (fam, list) ->
+                    if (out.none { it.first == fam }) out += fam to list
+                }
+            }
+        }
+        return out
+    }
+    fun defaultRoleModel(fams: List<Pair<String, List<ModelInfo>>>): ModelInfo? {
+        val first = fams.firstOrNull()?.second ?: return null
+        fun effortOf(m: ModelInfo) = effortSuffix.find(m.id)?.groupValues?.get(1) ?: ""
+        return first.find { effortOf(it) == "high" }
+            ?: first.maxByOrNull { effortOrder.indexOf(effortOf(it)) }
+    }
+
+    val plannerFams = remember(models, orchestratorRoles) { roleFamilies(orchestratorRoles.orchestrators) }
+    val executorFams = remember(models, orchestratorRoles) { roleFamilies(orchestratorRoles.executors) }
+    val effPlanner = models.find { it.model == orchestratorModel }
+        ?.takeIf { m -> plannerFams.any { it.second.any { x -> x.model == m.model } } }
+        ?: defaultRoleModel(plannerFams)
+    val effExecutor = models.find { it.model == orchestratorExecutorModel }
+        ?.takeIf { m -> executorFams.any { it.second.any { x -> x.model == m.model } } }
+        ?: defaultRoleModel(executorFams)
+    val effPlannerLevels = plannerFams.find { it.first == effPlanner?.family }?.second ?: emptyList()
+    val effExecutorLevels = executorFams.find { it.first == effExecutor?.family }?.second ?: emptyList()
+
     var page by remember { mutableStateOf("main") }
-    var comboFamily by remember { mutableStateOf("") }
+    var orchLevelsReturnTo by remember { mutableStateOf("orchestrator") }
+    val orchThinkingSummary = listOfNotNull(
+        effPlanner?.level?.takeIf { it.isNotBlank() },
+        effExecutor?.level?.takeIf { it.isNotBlank() },
+    ).distinct().joinToString(" / ")
+    fun pageDepth(p: String): Int = when (p) {
+        "main" -> 0
+        "orch_levels" -> 2
+        else -> 1
+    }
+    fun goBack() { page = if (page == "orch_levels") orchLevelsReturnTo else "main" }
 
     // 换系列时尽量保持同样的思考强度
     fun pickFamily(levels: List<ModelInfo>) {
@@ -487,54 +566,152 @@ internal fun ModelSheet(models: List<ModelInfo>, selected: String, onPick: (Stri
         onPick(keep.model)
     }
 
+    fun pickRoleFamily(levels: List<ModelInfo>, curRole: ModelInfo?, pick: (String) -> Unit) {
+        val keep = levels.find { it.level == curRole?.level }
+            ?: levels.find { it.level.equals("High", ignoreCase = true) }
+            ?: levels.first()
+        pick(keep.model)
+    }
+
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = page == "main"),
         containerColor = MaterialTheme.colorScheme.surface, dragHandle = null) {
+        BackHandler(enabled = page != "main") { goBack() }
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp)) {
-                IconButton(onClick = { if (page == "main") onClose() else page = "main" }, modifier = Modifier.align(Alignment.CenterStart)) {
+                IconButton(onClick = { if (page == "main") onClose() else goBack() }, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(if (page == "main") Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, "关闭")
                 }
-                Text(when (page) { "levels" -> "Thinking"; "more" -> tr("更多"); "combo" -> comboFamily; else -> tr("选择模型") },
-                    Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    when (page) {
+                        "levels", "orch_levels" -> tr("思考强度")
+                        "more" -> tr("更多模型")
+                        "orchestrator" -> "Orchestrator"
+                        else -> tr("选择模型")
+                    },
+                    Modifier.align(Alignment.Center),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
-            if (models.isEmpty()) Text(tr("读取中…"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.noSheetOverscroll().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                when (page) {
-                    "main" -> {
-                        Group {
-                            main.forEachIndexed { k, (fam, levels) ->
-                                if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                if (isCombo(levels)) {
-                                    val picked = if (fam == cur?.family) cur?.level.orEmpty() else ""
-                                    ComboRow(fam, levels.first().tag, picked) { comboFamily = fam; page = "combo" }
-                                } else {
-                                    OptionRow(fam, levels.first().desc, levels.first().tag, fam == cur?.family) { pickFamily(levels); onClose() }
+            if (models.isEmpty()) {
+                Text(tr("读取中…"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = {
+                        val forward = pageDepth(targetState) >= pageDepth(initialState)
+                        (slideInHorizontally { if (forward) it else -it } + fadeIn()) togetherWith
+                            (slideOutHorizontally { if (forward) -it else it } + fadeOut())
+                    },
+                    label = "model_sheet_page",
+                ) { activePage ->
+                    Column(
+                        Modifier.noSheetOverscroll().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        when (activePage) {
+                            "main" -> {
+                                Group {
+                                    main.forEachIndexed { k, (fam, levels) ->
+                                        if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                        if (levels.any { isOrchEntry(it) }) {
+                                            val shortPlanner = if (curIsOrch) {
+                                                (effPlanner?.family?.replace(Regex("^(Gemini\\s+[\\d.]+|Gemini|Claude)\\s+", RegexOption.IGNORE_CASE), "")
+                                                    ?: cur.level)
+                                            } else ""
+                                            ComboRow(fam, levels.first().tag, shortPlanner, curIsOrch) { page = "orchestrator" }
+                                        } else {
+                                            OptionRow(fam, levels.first().desc, levels.first().tag, fam == cur?.family) { pickFamily(levels) }
+                                        }
+                                    }
+                                }
+                                if (curIsOrch && (effPlannerLevels.size > 1 || effExecutorLevels.size > 1)) {
+                                    Group { NavRow(tr("思考强度"), orchThinkingSummary) { orchLevelsReturnTo = "main"; page = "orch_levels" } }
+                                } else if (!curIsOrch && curLevels.size > 1 && cur?.grouped == true) {
+                                    Group { NavRow(tr("思考强度"), cur.level) { page = "levels" } }
+                                }
+                                if (more.isNotEmpty()) {
+                                    Group {
+                                        NavRow(tr("更多模型"), if (more.any { it.first == cur?.family }) cur?.family ?: "" else "") { page = "more" }
+                                    }
                                 }
                             }
-                        }
-                        if (curLevels.size > 1 && cur?.grouped == true) Group { NavRow(tr("思考强度"), cur.level) { page = "levels" } }
-                        if (more.isNotEmpty()) Group {
-                            NavRow(tr("更多模型"), if (more.any { it.first == cur?.family }) cur?.family ?: "" else "") { page = "more" }
-                        }
-                    }
-                    "combo" -> Group {
-                        val items = families.find { it.first == comboFamily }?.second ?: emptyList()
-                        items.forEachIndexed { k, m ->
-                            if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            OptionRow(m.level.ifBlank { m.label }, m.desc, "", m.model == selected) { onPick(m.model); onClose() }
-                        }
-                    }
-                    "levels" -> Group {
-                        curLevels.forEachIndexed { k, m ->
-                            if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            OptionRow(m.level, "", "", m.model == selected) { onPick(m.model); page = "main" }
-                        }
-                    }
-                    "more" -> Group {
-                        more.forEachIndexed { k, (fam, levels) ->
-                            if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            OptionRow(fam, levels.first().desc, levels.first().tag, fam == cur?.family) { pickFamily(levels); onClose() }
+                            "orchestrator" -> {
+                                if (plannerFams.isNotEmpty() || executorFams.isNotEmpty()) {
+                                    if (plannerFams.isNotEmpty()) {
+                                        Text(tr("Orchestrator 模型"), Modifier.padding(start = 8.dp, top = 2.dp),
+                                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Group {
+                                            plannerFams.forEachIndexed { k, (fam, levels) ->
+                                                if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                                OptionRow(fam, levels.first().desc, "", fam == effPlanner?.family) {
+                                                    pickRoleFamily(levels, effPlanner, onPickOrchestrator)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (executorFams.isNotEmpty()) {
+                                        Text(tr("执行器模型"), Modifier.padding(start = 8.dp, top = 4.dp),
+                                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Group {
+                                            executorFams.forEachIndexed { k, (fam, levels) ->
+                                                if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                                OptionRow(fam, levels.first().desc, "", fam == effExecutor?.family) {
+                                                    pickRoleFamily(levels, effExecutor, onPickExecutor)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (effPlannerLevels.size > 1 || effExecutorLevels.size > 1) {
+                                        Group { NavRow(tr("思考强度"), orchThinkingSummary) { orchLevelsReturnTo = "orchestrator"; page = "orch_levels" } }
+                                    }
+                                } else {
+                                    Group {
+                                        val items = families.find { it.second.any { m -> isOrchEntry(m) } }?.second ?: emptyList()
+                                        items.forEachIndexed { k, m ->
+                                            if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                            OptionRow(m.level.ifBlank { m.label }, m.desc, "", m.model == selected) { onPick(m.model) }
+                                        }
+                                    }
+                                }
+                            }
+                            "orch_levels" -> {
+                                if (effPlannerLevels.size > 1) {
+                                    Text("${tr("Orchestrator 模型")} · ${effPlanner?.family.orEmpty()}",
+                                        Modifier.padding(start = 8.dp, top = 2.dp),
+                                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Group {
+                                        effPlannerLevels.forEachIndexed { k, m ->
+                                            if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                            OptionRow(m.level, "", "", m.model == effPlanner?.model) { onPickOrchestrator(m.model) }
+                                        }
+                                    }
+                                }
+                                if (effExecutorLevels.size > 1) {
+                                    Text("${tr("执行器模型")} · ${effExecutor?.family.orEmpty()}",
+                                        Modifier.padding(start = 8.dp, top = 4.dp),
+                                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Group {
+                                        effExecutorLevels.forEachIndexed { k, m ->
+                                            if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                            OptionRow(m.level, "", "", m.model == effExecutor?.model) { onPickExecutor(m.model) }
+                                        }
+                                    }
+                                }
+                            }
+                            "levels" -> Group {
+                                curLevels.forEachIndexed { k, m ->
+                                    if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                    OptionRow(m.level, "", "", m.model == selected) { onPick(m.model) }
+                                }
+                            }
+                            "more" -> Group {
+                                more.forEachIndexed { k, (fam, levels) ->
+                                    if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                    OptionRow(fam, levels.first().desc, levels.first().tag, fam == cur?.family) { pickFamily(levels) }
+                                }
+                            }
                         }
                     }
                 }
@@ -575,7 +752,7 @@ private fun OptionRow(title: String, desc: String, tag: String, checked: Boolean
 }
 
 @Composable
-private fun ComboRow(title: String, tag: String, value: String, onClick: () -> Unit) {
+private fun ComboRow(title: String, tag: String, value: String, checked: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -585,6 +762,7 @@ private fun ComboRow(title: String, tag: String, value: String, onClick: () -> U
         if (value.isNotBlank()) {
             Text(value, Modifier.padding(end = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (checked) Icon(Icons.Rounded.Check, "已选", Modifier.padding(end = 4.dp).size(18.dp), tint = iconInk())
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -1774,8 +1952,21 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                                         alpha = chipK
                                     },
                                 ) {
-                                    Box(Modifier.height(44.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                                        Text(modelLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (modelLabel.contains('\n')) {
+                                        val parts = modelLabel.split('\n', limit = 2)
+                                        val twoLineStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp)
+                                        Column(
+                                            Modifier.height(44.dp).padding(horizontal = 16.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.Start,
+                                        ) {
+                                            Text(parts[0], style = twoLineStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(parts[1], style = twoLineStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    } else {
+                                        Box(Modifier.height(44.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                                            Text(modelLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                             }
