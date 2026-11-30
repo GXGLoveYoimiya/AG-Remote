@@ -362,18 +362,22 @@ class Api(private val prefs: Prefs) {
         .build()
     /** SSE 用：读取超时 20 秒，服务端每 1.2 秒推一次心跳，超时即说明断线。 */
     val streamClient: OkHttpClient = client.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
+    /** 操控请求专用快速超时客户端：防止单个丢包卡住串行队列 40 秒。 */
+    private val inputClient: OkHttpClient = client.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS).build()
 
     private fun req(path: String) = Request.Builder().url(prefs.base + path)
         .header("Authorization", "Bearer ${prefs.token}")
 
-    private suspend fun call(r: Request): JSONObject = withContext(Dispatchers.IO) {
-        client.newCall(r).execute().use { resp ->
+    private suspend fun callWith(c: OkHttpClient, r: Request): JSONObject = withContext(Dispatchers.IO) {
+        c.newCall(r).execute().use { resp ->
             val body = resp.body.string()
             val o = runCatching { JSONObject(body) }.getOrElse { JSONObject() }
             if (!resp.isSuccessful) throw ApiException(resp.code, o.optString("error").ifBlank { "HTTP ${resp.code}" })
             o
         }
     }
+
+    private suspend fun call(r: Request): JSONObject = callWith(client, r)
 
     private suspend fun post(path: String, body: JSONObject) =
         call(req(path).post(body.toString().toRequestBody(json)).build())
@@ -634,14 +638,21 @@ class Api(private val prefs: Prefs) {
         delta: Int = 0,
         text: String = "",
         key: String = "",
-    ): JSONObject = post("/api/browser/input", JSONObject()
-        .put("action", action)
-        .put("mode", mode)
-        .put("nx", nx.toDouble())
-        .put("ny", ny.toDouble())
-        .put("delta", delta)
-        .put("text", text)
-        .put("key", key))
+    ): JSONObject = callWith(
+        inputClient,
+        req("/api/browser/input").post(
+            JSONObject()
+                .put("action", action)
+                .put("mode", mode)
+                .put("nx", nx.toDouble())
+                .put("ny", ny.toDouble())
+                .put("delta", delta)
+                .put("text", text)
+                .put("key", key)
+                .toString()
+                .toRequestBody(json)
+        ).build(),
+    )
 
     suspend fun browserCursor(lastId: String): Pair<String, PcCursor?> {
         val o = call(req("/api/browser/cursor?last=" + java.net.URLEncoder.encode(lastId, "UTF-8")).build())

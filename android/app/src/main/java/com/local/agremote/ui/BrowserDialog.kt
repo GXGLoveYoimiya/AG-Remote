@@ -1671,11 +1671,11 @@ fun BrowserDialog(
                                                 var prevDist = 0f
                                                 var prevCent = Offset.Zero
 
-                                                // 长按计时（非双击第二次按下时，450ms 触发右键；双击第二次按下时，150ms 自动进入按住左键）
+                                                // 长按计时（非双击第二次按下时，450ms 触发右键；双击第二次按下时，120ms 自动进入按住左键）
                                                 val holdJob = scope.launch {
                                                     if (leftLocked) return@launch
                                                     if (isSecondTap) {
-                                                        delay(150)
+                                                        delay(120)
                                                         if (!multi && !leftHeld) {
                                                             leftHeld = true
                                                             leftDragging = true
@@ -1693,6 +1693,7 @@ fun BrowserDialog(
                                                 }
 
                                                 try {
+                                                    val moveSlop = if (isSecondTap) 8f else 14f
                                                     while (true) {
                                                         val ev = awaitPointerEvent()
                                                         val pressed = ev.changes.filter { it.pressed }
@@ -1735,7 +1736,7 @@ fun BrowserDialog(
                                                         val ch = pressed[0]
                                                         val delta = ch.positionChange()
                                                         if (delta != Offset.Zero) {
-                                                            if (!moved && (ch.position - downPos).getDistance() > 10f) {
+                                                            if (!moved && (ch.position - downPos).getDistance() > moveSlop) {
                                                                 moved = true
                                                                 if (!isSecondTap) holdJob.cancel()
                                                                 if (isSecondTap && !leftHeld) {

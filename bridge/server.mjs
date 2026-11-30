@@ -1406,6 +1406,7 @@ function captureAntigravityScreen() {
 }
 
 /** 常驻 wincap.exe daemon，把手机鼠标/拖拽/滚轮/键盘/读取编辑输入框以 <2ms 延迟发往电脑。 */
+const streamFlows = new Map(); // 画面流 sid → 流控状态
 let inputProc = null;
 let inputBuf = '';
 let inputQueue = [];
@@ -1450,7 +1451,7 @@ function updateHoldWatchdog(action, nx, ny) {
     mouseHoldTimer = setTimeout(() => {
       mouseHoldTimer = null;
       sendAntigravityInput({ action: 'mouseup', nx: lastMousePos.nx, ny: lastMousePos.ny }).catch(() => {});
-    }, 4000);
+    }, 15000);
   } else if (action === 'mouseup') {
     if (mouseHoldTimer) { clearTimeout(mouseHoldTimer); mouseHoldTimer = null; }
   }
@@ -1460,7 +1461,7 @@ function updateHoldWatchdog(action, nx, ny) {
     touchHoldTimer = setTimeout(() => {
       touchHoldTimer = null;
       sendAntigravityInput({ action: 'touchcancel', nx: lastTouchPos.nx, ny: lastTouchPos.ny }).catch(() => {});
-    }, 4000);
+    }, 15000);
   } else if (action === 'touchup' || action === 'touchcancel') {
     if (touchHoldTimer) { clearTimeout(touchHoldTimer); touchHoldTimer = null; }
   }
@@ -2613,6 +2614,10 @@ async function dl(){
       return send(res, 200, await closePcBrowserTab(String(b.tabCid || b.cid || ''), String(b.tabId || ''), String(b.curCid || b.cid || '')));
     }
     // 电脑实况视频流（MJPEG）：常驻 wincap 连续截屏推帧；网络跟不上时丢旧帧只发最新的，避免越来越延迟
+    if (path === '/api/browser/stream/ack' && req.method === 'POST') {
+      streamFlows.get(String(url.searchParams.get('sid') || ''))?.ack();
+      res.writeHead(204); return res.end();
+    }
     if (path === '/api/browser/stream' && req.method === 'GET') {
       if (!existsSync(WINCAP_EXE)) return send(res, 404, { error: 'NO_WINCAP' });
       const clamp = (v, lo, hi, d) => Math.min(hi, Math.max(lo, Number(v) || d));
@@ -2622,10 +2627,21 @@ async function dl(){
       const p = spawn(WINCAP_EXE, ['stream', String(quality), String(width), String(fps)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.socket?.setNoDelay?.(true);
+      // 流控：手机每收到一帧回一次 ack（/api/browser/stream/ack），最多 3 帧在途；网慢时只保留最新一帧，避免画面和操控被积压帧拖慢好几秒
+      const sid = String(url.searchParams.get('sid') || '');
+      const flow = { credits: 3, pending: null };
+      const trySend = () => {
+        if (!flow.pending || res.writableLength > 0 || (sid && flow.credits <= 0)) return;
+        const f = flow.pending; flow.pending = null; if (sid) flow.credits--;
+        res.write(f, () => trySend()); lastSent = Date.now();
+      };
+      flow.ack = () => { flow.credits = Math.min(3, flow.credits + 1); trySend(); };
+      if (sid) streamFlows.set(sid, flow);
+      req.on('close', () => { if (streamFlows.get(sid) === flow) streamFlows.delete(sid); });
       let buf = Buffer.alloc(0);
       let lastSent = Date.now();
       // 手机网络断了但连接没正常关闭时，帧会一直积压发不出去：15 秒没能发出任何一帧就停掉截图程序
-      const stall = setInterval(() => { if (Date.now() - lastSent > 15000) { try { p.kill(); } catch {} try { res.destroy(); } catch {} } }, 5000);
+      const stall = setInterval(() => { if (sid && flow.credits <= 0 && Date.now() - lastSent > 3000) flow.credits = 1; trySend(); if (Date.now() - lastSent > 15000) { try { p.kill(); } catch {} try { res.destroy(); } catch {} } }, 5000);
       p.on('exit', () => clearInterval(stall));
       p.stdout.on('data', chunk => {
         buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
@@ -2635,7 +2651,7 @@ async function dl(){
           if (buf.length < 4 + n) break;
           latest = buf.subarray(0, 4 + n);
           buf = buf.subarray(4 + n);
-          if (res.writableLength < (1 << 20)) { res.write(Buffer.from(latest)); latest = null; lastSent = Date.now(); } // 积压太多就丢这一帧（高画质帧更大，阈值放宽到 1MB）
+          flow.pending = Buffer.from(latest); // 旧的未发帧直接被最新帧替换
         }
       });
       p.on('exit', () => { try { res.end(); } catch {} });
