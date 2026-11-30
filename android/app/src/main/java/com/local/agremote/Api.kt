@@ -603,8 +603,17 @@ class Api(private val prefs: Prefs) {
     }
 
     /** 电脑实况视频流：每帧“4 字节长度 + JPEG”。 */
-    fun browserStreamCall(width: Int, fps: Int, quality: Int): okhttp3.Call =
-        streamClient.newCall(req("/api/browser/stream?w=$width&fps=$fps&q=$quality").build())
+    fun browserStreamCall(width: Int, fps: Int, quality: Int, sid: String): okhttp3.Call =
+        streamClient.newCall(req("/api/browser/stream?w=$width&fps=$fps&q=$quality&sid=$sid").build())
+
+    /** 每收到一帧回一次确认：电脑端据此限制在途帧数，网慢时丢旧帧，画面和操控不被积压拖慢。 */
+    fun browserStreamAck(sid: String) {
+        inputClient.newCall(req("/api/browser/stream/ack?sid=$sid").post(ByteArray(0).toRequestBody(null)).build())
+            .enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close() }
+            })
+    }
 
     suspend fun browserScreen(mode: String): ByteArray? = withContext(Dispatchers.IO) {
         client.newCall(req("/api/browser/screen?mode=$mode").build()).execute().use { r ->

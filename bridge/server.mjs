@@ -2653,6 +2653,7 @@ async function dl(){
           buf = buf.subarray(4 + n);
           flow.pending = Buffer.from(latest); // 旧的未发帧直接被最新帧替换
         }
+        trySend();
       });
       p.on('exit', () => { try { res.end(); } catch {} });
       p.on('error', () => { try { res.end(); } catch {} });

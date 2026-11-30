@@ -1771,7 +1771,13 @@ fun BrowserDialog(
                                                         leftHeld = false
                                                         leftDragging = leftLocked
                                                         if (moved) vm.sendBrowserInput("move", captureCrop, cursorNorm.x, cursorNorm.y)
-                                                        vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                                        if (moved || !isSecondTap) {
+                                                            vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                                        } else {
+                                                            // 双击第二下按久了但没拖：松开后补一下单击，电脑上仍是双击（第一下单击已被取消）
+                                                            vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y)
+                                                            vm.sendBrowserInput("click", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                                        }
                                                     }
                                                 }
 

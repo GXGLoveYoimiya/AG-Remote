@@ -202,7 +202,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pcScreenStream(preset: StreamPreset = streamPreset()): kotlinx.coroutines.flow.Flow<android.graphics.Bitmap> = kotlinx.coroutines.flow.flow {
-        val call = api.browserStreamCall(preset.width, preset.fps, preset.quality)
+        val sid = java.util.UUID.randomUUID().toString().replace("-", "")
+        val call = api.browserStreamCall(preset.width, preset.fps, preset.quality, sid)
         currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() } // 离开页面时立刻断开
         call.execute().use { r ->
             if (!r.isSuccessful) return@use
@@ -212,6 +213,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (n <= 0 || n > (16 shl 20)) break
                 val bytes = ByteArray(n)
                 input.readFully(bytes)
+                api.browserStreamAck(sid)
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, n)?.let { emit(it) }
             }
         }
