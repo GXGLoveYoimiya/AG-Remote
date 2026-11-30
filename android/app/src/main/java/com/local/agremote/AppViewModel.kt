@@ -42,6 +42,8 @@ data class ChatState(
     val bgTasks: List<BackgroundTaskItem> = emptyList(), // 运行中的后台任务
 )
 
+data class ParentEntry(val id: String, val reopenOverview: Boolean = false)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = Prefs(app)
     private val api = Api(prefs).also { Translator.api = it }
@@ -58,6 +60,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _chat = MutableStateFlow(ChatState(id = null))
     val chat = _chat.asStateFlow()
+
+    /** 子代理层级的父对话返回栈（点击子代理进入完整聊天，点返回逐层退回父对话）。 */
+    private val _parentStack = MutableStateFlow<List<ParentEntry>>(emptyList())
+    val parentStack = _parentStack.asStateFlow()
 
     // 先用上次存下的模型列表，打开 App 就能显示具体模型
     private val cachedModels = runCatching { Api.parseModels(JSONObject(prefs.modelsJson)) }.getOrNull()
@@ -139,8 +145,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     suspend fun loadTaskLog(cid: String, taskId: String): String =
         runCatching { api.taskLog(cid, taskId) }.getOrElse { "读取日志失败：" + err(it) }
-    suspend fun loadSubagentSteps(subagentId: String): List<Step> =
-        runCatching { api.conversation(subagentId, 0).steps }.getOrElse { emptyList() }
 
     /** 内置浏览器状态：与电脑 Antigravity 内置浏览器标签页同步。 */
     private val _browserOpen = MutableStateFlow(false)
@@ -1165,6 +1169,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newChat() {
+        _parentStack.value = emptyList()
+        chatJob?.cancel()
+        backfillJob?.cancel()
+        chatLoadedFrom = 0
         newChatProject = ""
         _newChatProjectName.value = ""
         _chat.value = ChatState(id = null)
@@ -1176,71 +1184,115 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun persistChatCache(id: String, conv: Conversation?, steps: List<Step>, loadedFrom: Int, model: String) {
         if (steps.isEmpty()) return
         val updated = conv?.updated ?: _list.value.find { it.id == id }?.updated ?: ""
-        val total = maxOf(conv?.steps ?: 0, loadedFrom + steps.size)
+        val maxStep = steps.lastOrNull()?.i?.plus(1) ?: (loadedFrom + steps.size)
+        val total = maxOf(conv?.steps ?: 0, maxStep)
         viewModelScope.launch {
             chatCache.save(CachedChat(id, updated, total, loadedFrom, model, steps))
         }
     }
 
-    fun openChat(id: String) {
+    fun openSubagent(subagentId: String, titleHint: String = "", fromOverview: Boolean = false) {
+        val curId = _chat.value.id
+        if (curId != null && curId != subagentId) {
+            _parentStack.value = _parentStack.value + ParentEntry(curId, reopenOverview = fromOverview)
+        }
+        val placeholder = Conversation(
+            id = subagentId,
+            title = titleHint.ifBlank { "子代理" },
+            status = "idle",
+            steps = 0,
+            updated = "",
+            workspace = "",
+            parentId = curId ?: "",
+            isSubagent = true,
+        )
+        openChat(subagentId, keepStack = true, placeholderConv = placeholder)
+    }
+
+    fun backToParent(onReopenOverview: () -> Unit = {}): Boolean {
+        val stack = _parentStack.value
+        val curId = _chat.value.id
+        val entry = stack.lastOrNull()
+            ?: _chat.value.conv?.parentId?.takeIf { it.isNotBlank() && it != curId }?.let { ParentEntry(it, false) }
+            ?: return false
+        if (entry.id == curId) return false
+        if (stack.isNotEmpty()) _parentStack.value = stack.dropLast(1)
+        openChat(entry.id, keepStack = true)
+        if (entry.reopenOverview) onReopenOverview()
+        return true
+    }
+
+    fun openChat(id: String, keepStack: Boolean = false, placeholderConv: Conversation? = null) {
+        if (!keepStack) _parentStack.value = emptyList()
         manuallyUnread.remove(id)
         if (_chat.value.id == id) {
             if (_list.value.find { it.id == id }?.unread == true) markViewed(id, force = true)
             return
         }
         userPicked = false
+        chatJob?.cancel()
+        chatJobId = id
+        chatPending = false; chatPendingFull = false
         backfillJob?.cancel()
         backfillJob = null
         chatLoadedFrom = 0
-        val knownConv = _list.value.find { it.id == id }
+        val knownConv = _list.value.find { it.id == id } ?: placeholderConv
+        val isSub = knownConv?.isSubagent == true
         val memHit = chatCache.getMemory(id)
         if (memHit != null) {
-            chatLoadedFrom = memHit.loadedFrom
+            val actualFrom = memHit.steps.firstOrNull()?.i ?: memHit.loadedFrom
+            chatLoadedFrom = actualFrom
             _chat.value = ChatState(
                 id = id,
                 conv = knownConv?.copy(unread = false),
                 steps = memHit.steps,
                 loading = false,
-                hasMoreHistory = memHit.loadedFrom > 0,
+                hasMoreHistory = actualFrom > 0,
                 model = memHit.model,
             )
             val unchanged = knownConv != null && knownConv.status == "idle" &&
                 knownConv.updated.isNotBlank() && knownConv.updated == memHit.updated &&
                 knownConv.steps == memHit.totalSteps
             if (!unchanged) {
-                if (knownConv != null && knownConv.steps < memHit.loadedFrom) {
+                if (knownConv != null && knownConv.steps > 0 && knownConv.steps < actualFrom) {
                     loadChatTailFirst(id, (knownConv.steps - 60).coerceAtLeast(0))
                 } else {
                     reloadChat(id, full = false)
                 }
             }
-            markViewed(id, force = true)
+            if (!isSub) markViewed(id, force = true)
             return
         }
         _chat.value = ChatState(id, conv = knownConv?.copy(unread = false), loading = true)
-        viewModelScope.launch {
+        chatJob = viewModelScope.launch {
             val diskHit = chatCache.load(id, api)
             if (_chat.value.id != id) return@launch
             if (diskHit != null) {
-                chatLoadedFrom = diskHit.loadedFrom
+                val actualFrom = diskHit.steps.firstOrNull()?.i ?: diskHit.loadedFrom
+                chatLoadedFrom = actualFrom
                 _chat.value = _chat.value.copy(
                     steps = diskHit.steps,
                     loading = false,
-                    hasMoreHistory = diskHit.loadedFrom > 0,
+                    hasMoreHistory = actualFrom > 0,
                     model = diskHit.model,
                 )
                 val latestConv = _list.value.find { it.id == id } ?: knownConv
                 val unchanged = latestConv != null && latestConv.status == "idle" &&
                     latestConv.updated.isNotBlank() && latestConv.updated == diskHit.updated &&
                     latestConv.steps == diskHit.totalSteps
-                if (!unchanged) {
-                    if (latestConv != null && latestConv.steps < diskHit.loadedFrom) {
+                chatJob = null
+                if (!unchanged || chatPending) {
+                    val needFull = chatPendingFull
+                    chatPending = false; chatPendingFull = false
+                    if (latestConv != null && latestConv.steps > 0 && latestConv.steps < actualFrom) {
                         loadChatTailFirst(id, (latestConv.steps - 60).coerceAtLeast(0))
                     } else {
-                        reloadChat(id, full = false)
+                        reloadChat(id, full = needFull)
                     }
                 }
             } else {
+                chatJob = null
+                chatPending = false; chatPendingFull = false
                 val totalSteps = knownConv?.steps ?: 0
                 if (totalSteps > 80) {
                     loadChatTailFirst(id, (totalSteps - 60).coerceAtLeast(0))
@@ -1249,7 +1301,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        markViewed(id, force = true)
+        if (!isSub) markViewed(id, force = true)
     }
 
     private var chatJob: Job? = null
@@ -1268,10 +1320,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { d ->
                     val now = _chat.value
                     if (now.id != id) return@launch
-                    chatLoadedFrom = tailOffset
+                    val actualFrom = d.steps.firstOrNull()?.i ?: tailOffset
+                    chatLoadedFrom = actualFrom
                     val model = d.model.ifBlank { now.model }
                     val conv = d.conv ?: now.conv
-                    val autoRead = AppState.foreground && id !in manuallyUnread
+                    val autoRead = AppState.foreground && id !in manuallyUnread && conv?.isSubagent != true
                     val finalConv = if (autoRead && conv?.unread == true) {
                         markViewed(id, force = conv.status == "idle")
                         conv.copy(unread = false)
@@ -1279,9 +1332,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val filteredQueued = d.queued.filterNot { it.id in deletingQueuedIds }
                     _chat.value = now.copy(
                         conv = finalConv, steps = d.steps, queued = filteredQueued, voiceChats = d.voiceChats, bgTasks = d.bgTasks,
-                        loading = false, hasMoreHistory = tailOffset > 0, error = null, model = model,
+                        loading = false, hasMoreHistory = actualFrom > 0, error = null, model = model,
                     )
-                    persistChatCache(id, finalConv, d.steps, tailOffset, model)
+                    persistChatCache(id, finalConv, d.steps, actualFrom, model)
                     if (!userPicked && pcModel.isBlank() && model.isNotBlank()) _selected.value = model
                 }
                 .onFailure { e ->
@@ -1304,21 +1357,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { older ->
                     val cur = _chat.value
                     if (cur.id != id || chatLoadedFrom != endOffset) return@onSuccess
-                    val chunk = older.steps.take(pageSize)
-                    // Antigravity 服务端会对超长对话极早期的步骤做裁剪（连续整页全是空占位 hidden），遇到时立即停止不再空转圈
+                    val chunk = older.steps.filter { it.i < endOffset }
+                    // Antigravity 服务端会对超长对话极早期的步骤做裁剪（连续整页全是空占位 hidden），遇到时仅停止继续加载，绝不能把 chatLoadedFrom 归零以免步骤号错位
                     if (chunk.isEmpty() || chunk.all { it.kind == "hidden" }) {
-                        chatLoadedFrom = 0
+                        val keepFrom = cur.steps.firstOrNull()?.i ?: chatLoadedFrom
+                        chatLoadedFrom = keepFrom
                         _chat.value = cur.copy(hasMoreHistory = false)
-                        persistChatCache(id, cur.conv, cur.steps, 0, cur.model)
+                        persistChatCache(id, cur.conv, cur.steps, keepFrom, cur.model)
                         return@onSuccess
                     }
-                    chatLoadedFrom = startOffset
-                    val merged = chunk + cur.steps
+                    val merged = (chunk + cur.steps).distinctBy { it.i }.sortedBy { it.i }
+                    val actualFrom = merged.firstOrNull()?.i ?: startOffset
+                    chatLoadedFrom = actualFrom
                     _chat.value = cur.copy(
                         steps = merged,
-                        hasMoreHistory = startOffset > 0,
+                        hasMoreHistory = actualFrom > 0,
                     )
-                    persistChatCache(id, cur.conv, merged, startOffset, cur.model)
+                    persistChatCache(id, cur.conv, merged, actualFrom, cur.model)
                 }
         }
     }
@@ -1343,21 +1398,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (cur.id != id) return@launch
                 val firstOpen = if (isFull) 0 else cur.steps.indexOfFirst { it.status == "running" || it.status == "waiting" || it.status == "queued" }
                     .let { if (it < 0) (cur.steps.size - 1).coerceAtLeast(0) else it }
-                val baseOffset = if (isFull) 0 else chatLoadedFrom
-                runCatching { api.conversation(id, baseOffset + firstOpen) }
+                val reqOffset = if (isFull || cur.steps.isEmpty()) 0 else cur.steps[firstOpen].i
+                runCatching { api.conversation(id, reqOffset) }
                     .onSuccess { d ->
                         val now = _chat.value
                         if (now.id != id) return@launch
+                        val serverTotal = d.conv?.steps ?: -1
+                        val localMax = now.steps.lastOrNull()?.i?.plus(1) ?: 0
+                        if (!isFull && serverTotal in 0 until localMax) {
+                            chatCache.remove(id)
+                            backfillJob?.cancel()
+                            val newOffset = if (serverTotal > 80) (serverTotal - 60).coerceAtLeast(0) else 0
+                            val fresh = runCatching { api.conversation(id, newOffset) }.getOrNull()
+                            if (fresh != null && _chat.value.id == id) {
+                                val actualFrom = fresh.steps.firstOrNull()?.i ?: newOffset
+                                chatLoadedFrom = actualFrom
+                                val cur2 = _chat.value
+                                val model2 = fresh.model.ifBlank { cur2.model }
+                                val conv2 = fresh.conv ?: cur2.conv
+                                val autoRead2 = AppState.foreground && id !in manuallyUnread && conv2?.isSubagent != true
+                                val finalConv2 = if (autoRead2 && conv2?.unread == true) {
+                                    markViewed(id, force = conv2.status == "idle")
+                                    conv2.copy(unread = false)
+                                } else conv2
+                                val filteredQueued2 = fresh.queued.filterNot { it.id in deletingQueuedIds }
+                                val next2 = cur2.copy(
+                                    conv = finalConv2, steps = fresh.steps, queued = filteredQueued2,
+                                    voiceChats = fresh.voiceChats, bgTasks = fresh.bgTasks,
+                                    loading = false, hasMoreHistory = actualFrom > 0, error = null,
+                                    model = model2, pending = null, pendingFiles = emptyList(),
+                                )
+                                if (next2 != cur2) _chat.value = next2
+                                persistChatCache(id, finalConv2, fresh.steps, actualFrom, model2)
+                                if (!userPicked && pcModel.isBlank() && model2.isNotBlank()) _selected.value = model2
+                            }
+                            return@onSuccess
+                        }
                         if (isFull) {
                             backfillJob?.cancel()
-                            chatLoadedFrom = 0
                         }
                         val model = d.model.ifBlank { now.model }
-                        val steps = now.steps.take(firstOpen) + d.steps
+                        val steps = if (isFull) d.steps else (now.steps.filter { it.i < reqOffset } + d.steps).distinctBy { it.i }
+                        chatLoadedFrom = steps.firstOrNull()?.i ?: 0
                         val totalUsers = steps.count { it.kind == "user" } + d.queued.size
                         val pending = now.pending?.takeIf { totalUsers <= now.pendingBase }
                         val conv = d.conv ?: now.conv
-                        val autoRead = AppState.foreground && id !in manuallyUnread
+                        val autoRead = AppState.foreground && id !in manuallyUnread && conv?.isSubagent != true
                         val finalConv = if (autoRead && conv?.unread == true) {
                             markViewed(id, force = conv.status == "idle")
                             conv.copy(unread = false)
@@ -1365,7 +1451,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val filteredQueued = d.queued.filterNot { it.id in deletingQueuedIds }
                         val nextState = now.copy(conv = finalConv, steps = steps, queued = filteredQueued, voiceChats = d.voiceChats,
                             bgTasks = d.bgTasks, pendingFiles = if (pending == null) emptyList() else now.pendingFiles,
-                            loading = false, hasMoreHistory = if (isFull) false else now.hasMoreHistory, error = null, model = model, pending = pending)
+                            loading = false, hasMoreHistory = if (isFull) false else chatLoadedFrom > 0, error = null, model = model, pending = pending)
                         if (nextState != now) _chat.value = nextState
                         persistChatCache(id, finalConv, steps, chatLoadedFrom, model)
                         // 模型默认始终跟随电脑端同步；仅在还没拿到电脑端模型时才兜底用本对话历史模型
@@ -1600,15 +1686,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun revertToStep(id: String, stepIndex: Int, originalText: String, revertFiles: Boolean = true) {
         viewModelScope.launch {
-            runCatching { api.revert(id, stepIndex, revertFiles) }
+            runCatching { api.revert(id, stepIndex, revertFiles, expectedText = originalText) }
                 .onSuccess {
+                    backfillJob?.cancel()
+                    chatJob?.cancel()
                     chatCache.remove(id)
+                    val cur = _chat.value
+                    if (cur.id == id) {
+                        val kept = cur.steps.filter { it.i < stepIndex }
+                        _chat.value = cur.copy(
+                            steps = kept,
+                            queued = emptyList(),
+                            bgTasks = emptyList(),
+                            pending = null,
+                            pendingFiles = emptyList(),
+                        )
+                    }
                     if (originalText.isNotBlank()) insertDraft(originalText)
-                    reloadChat(id, full = true)
+                    if (stepIndex > 80) {
+                        loadChatTailFirst(id, (stepIndex - 60).coerceAtLeast(0))
+                    } else {
+                        reloadChat(id, full = true)
+                    }
                     refreshList()
                     _toast.tryEmit("已撤回")
                 }
-                .onFailure { _toast.tryEmit("撤回失败：" + err(it)) }
+                .onFailure {
+                    _toast.tryEmit("撤回失败：" + err(it))
+                    if (_chat.value.id == id) {
+                        chatCache.remove(id)
+                        val total = _chat.value.conv?.steps ?: 0
+                        if (total > 80) loadChatTailFirst(id, (total - 60).coerceAtLeast(0))
+                        else reloadChat(id, full = true)
+                    }
+                }
         }
     }
 

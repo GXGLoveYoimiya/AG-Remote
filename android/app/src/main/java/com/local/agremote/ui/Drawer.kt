@@ -1,5 +1,14 @@
 package com.local.agremote.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -20,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -45,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +68,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.rounded.Add
@@ -280,58 +293,92 @@ fun ConvActionMenus(
     onCommandPalette: (() -> Unit)? = null,
     onOverview: (() -> Unit)? = null,
 ) {
-    var copyMenu by remember(c.id) { mutableStateOf(false) }
-    var moveMenu by remember(c.id) { mutableStateOf(false) }
+    var subMenu by remember(c.id) { mutableStateOf<String?>(null) }
     var renaming by remember(c.id) { mutableStateOf(false) }
     var deleting by remember(c.id) { mutableStateOf(false) }
     val projects by vm.projects.collectAsState()
 
+    // 每次打开菜单时从一级菜单开始（关闭时不立即重置，避免淡出期间画面回滑）
+    LaunchedEffect(expanded) { if (expanded) subMenu = null }
+
     DropdownMenu(expanded, onDismiss, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
-        if (showNewChat) {
-            DropdownMenuItem(text = { Text(tr("新建对话")) }, leadingIcon = { Icon(Icons.Rounded.EditNote, null) },
-                onClick = { onDismiss(); vm.newChat() })
-            if (onCommandPalette != null) DropdownMenuItem(text = { Text(tr("命令面板")) }, leadingIcon = { Icon(Icons.Rounded.KeyboardCommandKey, null) },
-                onClick = { onDismiss(); onCommandPalette() })
-            if (onOverview != null) DropdownMenuItem(text = { Text(tr("概览")) }, leadingIcon = { Icon(Icons.Rounded.SpaceDashboard, null) },
-                onClick = { onDismiss(); onOverview() })
-            HorizontalDivider()
+        val slideSpec = tween<IntOffset>(220, easing = FastOutSlowInEasing)
+        val fadeSpec = tween<Float>(220, easing = FastOutSlowInEasing)
+        val sizeSpec = tween<IntSize>(220, easing = FastOutSlowInEasing)
+        AnimatedContent(
+            targetState = subMenu,
+            transitionSpec = {
+                val forward = targetState != null && initialState == null
+                ((slideInHorizontally(slideSpec) { if (forward) it else -it } + fadeIn(fadeSpec)) togetherWith
+                    (slideOutHorizontally(slideSpec) { if (forward) -it else it } + fadeOut(fadeSpec)))
+                    .using(SizeTransform(clip = true) { _, _ -> sizeSpec })
+            },
+            label = "conv_action_submenu",
+        ) { page ->
+            Column(Modifier.widthIn(min = 200.dp)) {
+                when (page) {
+                    null -> {
+                        if (showNewChat) {
+                            DropdownMenuItem(text = { Text(tr("新建对话")) }, leadingIcon = { Icon(Icons.Rounded.EditNote, null) },
+                                onClick = { onDismiss(); vm.newChat() })
+                            if (onCommandPalette != null) DropdownMenuItem(text = { Text(tr("命令面板")) }, leadingIcon = { Icon(Icons.Rounded.KeyboardCommandKey, null) },
+                                onClick = { onDismiss(); onCommandPalette() })
+                            if (onOverview != null) DropdownMenuItem(text = { Text(tr("概览")) }, leadingIcon = { Icon(Icons.Rounded.SpaceDashboard, null) },
+                                onClick = { onDismiss(); onOverview() })
+                            HorizontalDivider()
+                        }
+                        DropdownMenuItem(text = { Text(tr("重命名")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                            onClick = { onDismiss(); renaming = true })
+                        DropdownMenuItem(text = { Text(if (c.pinned) tr("取消置顶") else tr("置顶")) },
+                            leadingIcon = { Icon(if (c.pinned) Icons.Outlined.PushPin else Icons.Rounded.PushPin, null) },
+                            onClick = { onDismiss(); vm.setPinned(c.id, !c.pinned) })
+                        DropdownMenuItem(text = { Text(if (c.unread) tr("标为已读") else tr("标为未读")) },
+                            leadingIcon = { Icon(if (c.unread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread, null) },
+                            onClick = { onDismiss(); vm.setUnread(c.id, !c.unread) })
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text(tr("复制")) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                            trailingIcon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
+                            onClick = { subMenu = "copy" })
+                        DropdownMenuItem(text = { Text(tr("移动到项目")) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
+                            trailingIcon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
+                            onClick = { subMenu = "move" })
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text(tr("归档")) }, leadingIcon = { Icon(Icons.Rounded.Archive, null) },
+                            onClick = { onDismiss(); vm.setArchived(c.id, true) })
+                        DropdownMenuItem(text = { Text(tr("删除"), color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = { onDismiss(); deleting = true })
+                    }
+                    "copy" -> {
+                        DropdownMenuItem(
+                            text = { Text(tr("复制"), fontWeight = FontWeight.Medium) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) },
+                            onClick = { subMenu = null },
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text(tr("复制")) }, onClick = { onDismiss(); vm.copyConversation(c.id) })
+                        DropdownMenuItem(text = { Text(tr("复制") + " · Title") }, onClick = { onDismiss(); vm.copy(c.title) })
+                        DropdownMenuItem(text = { Text(tr("复制") + " · ID") }, onClick = { onDismiss(); vm.copy(c.id) })
+                    }
+                    "move" -> {
+                        DropdownMenuItem(
+                            text = { Text(tr("移动到项目"), fontWeight = FontWeight.Medium) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) },
+                            onClick = { subMenu = null },
+                        )
+                        HorizontalDivider()
+                        val cur = projects.find { c.id in it.conversations }
+                        projects.filter { !it.sidecar }.forEach { p ->
+                            DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) },
+                                trailingIcon = { if (p.id == cur?.id) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                                onClick = { onDismiss(); if (p.id != cur?.id) vm.moveConversation(c.id, p.id) })
+                        }
+                        if (projects.none { !it.sidecar }) DropdownMenuItem(text = { Text(tr("还没有项目")) }, enabled = false, onClick = {})
+                        if (cur != null) DropdownMenuItem(text = { Text(tr("移出项目")) }, onClick = { onDismiss(); vm.moveConversation(c.id, "") })
+                    }
+                }
+            }
         }
-        DropdownMenuItem(text = { Text(tr("重命名")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-            onClick = { onDismiss(); renaming = true })
-        DropdownMenuItem(text = { Text(if (c.pinned) tr("取消置顶") else tr("置顶")) },
-            leadingIcon = { Icon(if (c.pinned) Icons.Outlined.PushPin else Icons.Rounded.PushPin, null) },
-            onClick = { onDismiss(); vm.setPinned(c.id, !c.pinned) })
-        DropdownMenuItem(text = { Text(if (c.unread) tr("标为已读") else tr("标为未读")) },
-            leadingIcon = { Icon(if (c.unread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread, null) },
-            onClick = { onDismiss(); vm.setUnread(c.id, !c.unread) })
-        HorizontalDivider()
-        DropdownMenuItem(text = { Text(tr("复制")) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-            trailingIcon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-            onClick = { onDismiss(); copyMenu = true })
-        DropdownMenuItem(text = { Text(tr("移动到项目")) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
-            trailingIcon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-            onClick = { onDismiss(); moveMenu = true })
-        HorizontalDivider()
-        DropdownMenuItem(text = { Text(tr("归档")) }, leadingIcon = { Icon(Icons.Rounded.Archive, null) },
-            onClick = { onDismiss(); vm.setArchived(c.id, true) })
-        DropdownMenuItem(text = { Text(tr("删除"), color = MaterialTheme.colorScheme.error) },
-            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
-            onClick = { onDismiss(); deleting = true })
-    }
-    DropdownMenu(moveMenu, { moveMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
-        val cur = projects.find { c.id in it.conversations }
-        projects.filter { !it.sidecar }.forEach { p ->
-            DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) },
-                trailingIcon = { if (p.id == cur?.id) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
-                onClick = { moveMenu = false; if (p.id != cur?.id) vm.moveConversation(c.id, p.id) })
-        }
-        if (projects.none { !it.sidecar }) DropdownMenuItem(text = { Text(tr("还没有项目")) }, enabled = false, onClick = {})
-        if (cur != null) DropdownMenuItem(text = { Text(tr("移出项目")) }, onClick = { moveMenu = false; vm.moveConversation(c.id, "") })
-    }
-    DropdownMenu(copyMenu, { copyMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
-        DropdownMenuItem(text = { Text(tr("复制")) }, onClick = { copyMenu = false; vm.copyConversation(c.id) })
-        DropdownMenuItem(text = { Text(tr("复制") + " · Title") }, onClick = { copyMenu = false; vm.copy(c.title) })
-        DropdownMenuItem(text = { Text(tr("复制") + " · ID") }, onClick = { copyMenu = false; vm.copy(c.id) })
     }
 
     if (renaming) {

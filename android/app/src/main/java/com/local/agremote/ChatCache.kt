@@ -36,7 +36,7 @@ class ChatCache(ctx: Context) {
             if (!f.isFile) return@withContext null
             runCatching {
                 val o = JSONObject(f.readText())
-                if (o.optInt("v", 1) < 3) return@withContext null
+                if (o.optInt("v", 1) < 4) return@withContext null
                 val a = o.optJSONArray("steps") ?: JSONArray()
                 val steps = (0 until a.length()).map { api.parseStep(a.getJSONObject(it)) }
                 CachedChat(
@@ -58,7 +58,7 @@ class ChatCache(ctx: Context) {
                 val arr = JSONArray()
                 entry.steps.forEach { arr.put(stepToJson(it)) }
                 val o = JSONObject()
-                    .put("v", 3)
+                    .put("v", 4)
                     .put("updated", entry.updated)
                     .put("totalSteps", entry.totalSteps)
                     .put("loadedFrom", entry.loadedFrom)
@@ -118,6 +118,7 @@ class ChatCache(ctx: Context) {
             s.plan.forEach { ps -> pa.put(JSONObject().put("title", ps.title).put("status", ps.status)) }
             o.put("plan", pa)
         }
+        if (s.subagentId.isNotBlank()) o.put("subagentId", s.subagentId)
         return o
     }
 }

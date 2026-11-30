@@ -534,6 +534,13 @@ function normalizeStep(step, index) {
     });
   } else if (type === 'ask_question') {
     out.kind = 'ask';
+  } else if (type === 'invoke_subagent' || type === 'browser_subagent') {
+    const rawId = p.conversationId || p.subagentConversationId || p.cascadeId || p.subtrajectoryId || step.subtrajectory?.cascadeId || '';
+    const uriStr = String(p.logAbsoluteUri || firstString(p, ['logAbsoluteUri', 'uri', 'path']) || findDeep(p, /uri$|path$/i) || '');
+    const uriMatch = uriStr.match(/[\\/]brain[\\/]([0-9a-f-]{36})[\\/]/i);
+    out.subagentId = rawId || (uriMatch ? uriMatch[1] : '');
+    out.text = firstString(p, ['role', 'taskName', 'typeName', 'name', 'task']) || out.subagentId.slice(0, 8);
+    out.detail = cut(firstString(p, ['prompt', 'task', 'description']) || '', 4000);
   } else if (HIDDEN.has(type)) {
     out.kind = 'hidden';
   } else {
@@ -769,32 +776,54 @@ function listDiskConversations() {
   }
 }
 
+function formatTrajectorySummary(id, s) {
+  const a = s.annotations || {};
+  const m = s.trajectoryMetadata || {};
+  const parentId = (m.parentConversationId && m.parentConversationId !== id)
+    ? m.parentConversationId
+    : (m.rootConversationId && m.rootConversationId !== id ? m.rootConversationId : '');
+  const isSubagent = Boolean(parentId);
+  const updated = s.lastModifiedTime || s.createdTime || '';
+  const viewed = a.lastUserViewTime || '';
+  return {
+    id,
+    title: a.title || m.subagentSpec?.role || s.summary || m.subagentSpec?.typeName || (isSubagent ? '子代理' : '新对话'),
+    status: runStatus(s.status),
+    steps: s.stepCount || 0,
+    updated,
+    created: s.createdTime || '',
+    workspace: (s.workspaces || []).map(w => uriPath(w.workspaceFolderAbsoluteUri || w.uri || '')).filter(Boolean)[0] || '',
+    pinned: !!a.pinned,
+    archived: !!a.archived,
+    // 官方逻辑：手动标了未读，或者最后一次查看之后又有新动静
+    unread: !!a.markedAsUnread || (!!viewed && Date.parse(updated) - Date.parse(viewed) > 3000),
+    waiting: (s.waitingSteps || []).length > 0,
+    permissionPreset: a.permissionPreset || '',
+    parentId,
+    isSubagent,
+  };
+}
+
 async function listConversations() {
   const r = await rpc('GetAllCascadeTrajectories', { excludeSubtrajectories: true });
   const map = new Map();
   // 先铺磁盘上的全部历史会话，再用内存中实时会话覆盖（内存态有最新运行状态与待确认状态）
   for (const c of listDiskConversations()) map.set(c.id, c);
   for (const [id, s] of Object.entries(r.trajectorySummaries || {})) {
-    const a = s.annotations || {};
-    const updated = s.lastModifiedTime || s.createdTime || '';
-    const viewed = a.lastUserViewTime || '';
-    map.set(id, {
-      id,
-      title: a.title || s.summary || '新对话',
-      status: runStatus(s.status),
-      steps: s.stepCount || 0,
-      updated,
-      created: s.createdTime || '',
-      workspace: (s.workspaces || []).map(w => uriPath(w.workspaceFolderAbsoluteUri || w.uri || '')).filter(Boolean)[0] || '',
-      pinned: !!a.pinned,
-      archived: !!a.archived,
-      // 官方逻辑：手动标了未读，或者最后一次查看之后又有新动静
-      unread: !!a.markedAsUnread || (!!viewed && Date.parse(updated) - Date.parse(viewed) > 3000),
-      waiting: (s.waitingSteps || []).length > 0,
-      permissionPreset: a.permissionPreset || '',
-    });
+    map.set(id, formatTrajectorySummary(id, s));
   }
   return [...map.values()].sort((a, b) => (b.pinned - a.pinned) || b.updated.localeCompare(a.updated));
+}
+
+async function getConversationMeta(id) {
+  const hit = (await listConversations()).find(x => x.id === id);
+  if (hit) return hit;
+  try {
+    const all = await rpc('GetAllCascadeTrajectories', {});
+    const s = all?.trajectorySummaries?.[id];
+    if (s) return formatTrajectorySummary(id, s);
+  } catch {}
+  return null;
 }
 
 async function annotate(id, b) {
@@ -866,14 +895,15 @@ async function getSteps(id, offset = 0, limit = 0) {
   // 这段步骤里最后一次回复用的模型（没有就是 ''，手机端沿用之前的）
   const lastModel = [...raw].reverse().find(s => s.metadata?.generatorModel)?.metadata.generatorModel || '';
   const steps = raw.map((s, k) => normalizeStep(s, offset + k));
-  if (steps.some(s => s.kind === 'hidden' && (s.type === 'user_input' || s.type === 'planner_response'))) {
+  const isCompacted = st => st.kind === 'hidden' && st.status === 'hidden' && !st.voice && (st.type === 'user_input' || st.type === 'planner_response');
+  if (steps.some(isCompacted)) {
     const tmap = readTranscriptMap(id);
     if (tmap && tmap.size > 0) {
       for (let k = 0; k < steps.length; k++) {
         const st = steps[k];
-        if (st.kind === 'hidden' && (st.type === 'user_input' || st.type === 'planner_response')) {
+        if (isCompacted(st)) {
           const restored = tmap.get(st.i);
-          if (restored) steps[k] = restored;
+          if (restored && restored.type === st.type) steps[k] = restored;
         }
       }
     }
@@ -2192,6 +2222,7 @@ async function toggleConnector(b) {
 // ---------------- 推送（SSE） ----------------
 const clients = new Set();
 let lastList = new Map(); // id -> "status|steps|updated"
+let lastSubList = new Map();
 let watcher = null;
 let ticking = false;
 
@@ -2212,15 +2243,37 @@ async function tick() {
   ticking = true;
   let nextDelay = 900;
   try {
-    const list = await listConversations();
+    const [list, allTraj] = await Promise.all([
+      listConversations(),
+      rpc('GetAllCascadeTrajectories', {}).catch(() => null),
+    ]);
     const now = new Map(list.map(c => [c.id, `${c.status}|${c.steps}|${c.updated}|${c.title}|${c.pinned}|${c.archived}|${c.unread}|${c.waiting}`]));
     const changed = list.filter(c => lastList.get(c.id) !== now.get(c.id)).map(c => c.id);
     const removed = [...lastList.keys()].some(k => !now.has(k));
     const running = list.filter(c => c.status === 'running' || c.status === 'waiting').map(c => c.id);
-    if (changed.length || removed) push({ type: 'changed', ids: changed });
-    else if (running.length) push({ type: 'streaming', ids: running });
+
+    // 同步追踪子代理的运行状态与步数变化，让手机端打开子代理后也能实时流式刷新
+    const subNow = new Map();
+    const subChanged = [];
+    const subRunning = [];
+    for (const [id, s] of Object.entries(allTraj?.trajectorySummaries || {})) {
+      const m = s.trajectoryMetadata || {};
+      const isSub = (m.parentConversationId && m.parentConversationId !== id) || (m.rootConversationId && m.rootConversationId !== id);
+      if (!isSub) continue;
+      const st = runStatus(s.status);
+      const sig = `${st}|${s.stepCount || 0}|${s.lastModifiedTime || s.createdTime || ''}|${(s.waitingSteps || []).length > 0}`;
+      subNow.set(id, sig);
+      if (lastSubList.get(id) !== sig) subChanged.push(id);
+      if (st === 'running' || st === 'waiting') subRunning.push(id);
+    }
+
+    const allChanged = [...changed, ...subChanged];
+    const allRunning = [...running, ...subRunning];
+    if (allChanged.length || removed) push({ type: 'changed', ids: allChanged });
+    else if (allRunning.length) push({ type: 'streaming', ids: allRunning });
     lastList = now;
-    if (running.length) nextDelay = 350;
+    lastSubList = subNow;
+    if (allRunning.length) nextDelay = 350;
     push({ type: 'alive', ls: true });
   } catch (e) {
     // 只有真的找不到 Antigravity（503）才告诉手机“没开”；超时、数据库被占用等临时错误不算
@@ -2820,9 +2873,8 @@ async function dl(){
       if (!action && req.method === 'GET') {
         const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
         const limit = Math.max(0, parseInt(url.searchParams.get('limit') || '0', 10) || 0);
-        const list = await listConversations();
-        const c = list.find(x => x.id === id);
-        const [{ steps, model }, live, voiceChats] = await Promise.all([
+        const [c, { steps, model }, live, voiceChats] = await Promise.all([
+          getConversationMeta(id),
           getSteps(id, offset, limit),
           limit === 0 ? getAgentLiveState(id).catch(() => ({ queued: [], bgTasks: [] })) : Promise.resolve({ queued: [], bgTasks: [] }),
           limit === 0 ? getVoiceChats(id) : Promise.resolve([]),
@@ -2848,7 +2900,7 @@ async function dl(){
           let delivery = String(b.delivery || '');
           if (!delivery) {
             try {
-              const cur = (await listConversations()).find(x => x.id === id);
+              const cur = await getConversationMeta(id);
               if (cur && cur.status !== 'idle') delivery = 'queue';
             } catch {}
           }
@@ -2896,6 +2948,17 @@ async function dl(){
         if (action === 'revert') {
           const stepIndex = Number(b.stepIndex);
           if (!Number.isInteger(stepIndex) || stepIndex < 0) return send(res, 400, { error: '无效步骤号' });
+          const check = await rpc('GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: stepIndex }, 15000);
+          const rawTarget = check?.steps?.[0];
+          if (!rawTarget || short(rawTarget.type, 'CORTEX_STEP_TYPE_') !== 'user_input') {
+            return send(res, 409, { error: '该步骤不是用户消息，请刷新后重试' });
+          }
+          if (typeof b.expectedText === 'string' && b.expectedText.trim()) {
+            const normTarget = normalizeStep(rawTarget, stepIndex);
+            if (normTarget.text.trim() && normTarget.text.trim() !== b.expectedText.trim()) {
+              return send(res, 409, { error: '消息位置已变化，请刷新后重试' });
+            }
+          }
           const conversationOnly = b.revertFiles === false || b.conversationOnly === true;
           await rpc('RevertToCascadeStep', { cascadeId: id, stepIndex, conversationOnly }, 30000);
           push({ type: 'changed', ids: [id] });

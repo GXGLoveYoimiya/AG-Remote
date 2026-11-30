@@ -1,5 +1,14 @@
 package com.local.agremote.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -38,7 +47,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,6 +77,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -109,14 +119,19 @@ private sealed interface OverviewDetail {
     data object Files : OverviewDetail
     data object Terminals : OverviewDetail
     data object AllTasks : OverviewDetail
-    data class Subagent(val item: SubagentItem) : OverviewDetail
     data class TaskLog(val item: BackgroundTaskItem) : OverviewDetail
+}
+
+private fun detailDepth(d: OverviewDetail?): Int = when (d) {
+    null -> 0
+    is OverviewDetail.TaskLog -> 2
+    else -> 1
 }
 
 /**
  * 与电脑 Antigravity 同步的「概览 / 子代理 / 后台任务」统一弹出菜单：
  * - 概览：Review、Files、终端、插件扩展 >
- * - 子代理（带计数）：列出本对话挂接的所有子代理，点击可查看子代理步骤
+ * - 子代理（带计数）：列出本对话挂接的所有子代理，点击直接进入与正常对话一致的完整聊天视图
  * - 后台任务（带计数）：实时同步运行中与历史后台任务，点击看日志，底部「查看全部」
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,6 +147,17 @@ fun OverviewSheet(
     val chatId = chat.id ?: return
 
     var detail by remember { mutableStateOf<OverviewDetail?>(null) }
+    var backToAllTasks by remember { mutableStateOf(false) }
+
+    val onDetailBack: () -> Unit = {
+        if (detail is OverviewDetail.TaskLog && backToAllTasks) {
+            backToAllTasks = false
+            detail = OverviewDetail.AllTasks
+        } else {
+            backToAllTasks = false
+            detail = null
+        }
+    }
 
     // 打开时立刻拉取最新同步数据；如果当前对话或后台任务正在运行，每 3 秒自动同步
     LaunchedEffect(chatId) {
@@ -152,94 +178,133 @@ fun OverviewSheet(
         else chat.steps.filter { it.kind == "file" && it.text.isNotBlank() }.map { it.text.replace('\\', '/').lowercase() }.distinct().size
     }
 
-    val d = detail
-    if (d == null) {
-        // 和设置页同一套样式：底部面板 + 灰色小节标题 + 白色分组卡片
-        AppBottomSheet(
-            onDismissRequest = onClose,
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) { _ ->
-            Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().noSheetOverscroll().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp).padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.fillMaxWidth()) {
-                    Text(tr("概览"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                        if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        IconButton(onClick = { vm.loadOverview(chatId) }) {
-                            Icon(Icons.Rounded.Refresh, tr("刷新"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    // 单个底部弹窗内使用水平滑动切换一级概览与二级详情，避免切页时重开弹窗造成上下弹跳
+    AppBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        onBack = if (detail != null) onDetailBack else null,
+    ) { dismiss ->
+        AnimatedContent(
+            targetState = detail,
+            transitionSpec = {
+                val forward = detailDepth(targetState) >= detailDepth(initialState)
+                val slideSpec = tween<IntOffset>(220, easing = FastOutSlowInEasing)
+                val fadeSpec = tween<Float>(180)
+                val sizeSpec = tween<IntSize>(220, easing = FastOutSlowInEasing)
+                if (forward) {
+                    (slideInHorizontally(slideSpec) { it } + fadeIn(fadeSpec))
+                        .togetherWith(slideOutHorizontally(slideSpec) { -it / 3 } + fadeOut(fadeSpec))
+                        .using(SizeTransform(clip = true) { _, _ -> sizeSpec })
+                } else {
+                    (slideInHorizontally(slideSpec) { -it / 3 } + fadeIn(fadeSpec))
+                        .togetherWith(slideOutHorizontally(slideSpec) { it } + fadeOut(fadeSpec))
+                        .using(SizeTransform(clip = true) { _, _ -> sizeSpec })
+                }
+            },
+            label = "overviewNav",
+        ) { d ->
+            if (d == null) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().noSheetOverscroll().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.fillMaxWidth()) {
+                        Text(tr("概览"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                            if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            IconButton(onClick = { vm.loadOverview(chatId) }) {
+                                Icon(Icons.Rounded.Refresh, tr("刷新"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+
+                    CardGroup {
+                        ListRow("Review", Icons.Rounded.Difference, value = reviewCount.takeIf { it > 0 }?.toString()) {
+                            backToAllTasks = false
+                            detail = OverviewDetail.Review
+                        }
+                        CardDivider()
+                        ListRow("Files", Icons.Rounded.Description, value = ov.artifacts.size.takeIf { it > 0 }?.toString()) {
+                            backToAllTasks = false
+                            detail = OverviewDetail.Files
+                        }
+                        CardDivider()
+                        ListRow(tr("终端"), Icons.Rounded.Terminal, value = commands.size.takeIf { it > 0 }?.toString()) {
+                            backToAllTasks = false
+                            detail = OverviewDetail.Terminals
+                        }
+                        CardDivider()
+                        ListRow(tr("插件扩展"), Icons.Rounded.Extension) { onClose(); onOpenCustomizations() }
+                    }
+
+                    // 子代理
+                    SectionLabel(tr("子代理") + " · ${ov.subagents.size}")
+                    if (ov.subagents.isEmpty()) {
+                        CardBox { Text(tr("暂无子代理"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    } else CardGroup {
+                        ov.subagents.forEachIndexed { i, sa ->
+                            if (i > 0) CardDivider()
+                            val sub = listOfNotNull(
+                                sa.typeName.takeIf { it.isNotBlank() && it != sa.role },
+                                "${sa.steps} ${tr("步")}",
+                                if (sa.killed) tr("已中止") else if (isRunning(sa.status)) tr("运行中") else tr("已完成"),
+                            ).joinToString(" · ")
+                            ListRow(sa.role, desc = sub, end = RowEnd.Chevron,
+                                trailing = if (isRunning(sa.status)) ({ StatusDot(true) }) else null) {
+                                onClose()
+                                vm.openSubagent(sa.id, sa.role, fromOverview = true)
+                            }
+                        }
+                    }
+
+                    // 后台任务（和电脑同步，先显示 3 条 + 查看全部）
+                    SectionLabel(tr("后台任务") + " · ${ov.backgroundTasks.size}")
+                    if (ov.backgroundTasks.isEmpty()) {
+                        CardBox { Text(tr("暂无后台任务"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    } else CardGroup {
+                        val runningFirst = ov.backgroundTasks.filter { it.running }
+                        val previewList = if (runningFirst.isNotEmpty()) runningFirst.take(3) else ov.backgroundTasks.take(3)
+                        previewList.forEachIndexed { i, task ->
+                            if (i > 0) CardDivider()
+                            ListRow(task.title, Icons.Rounded.Terminal, end = RowEnd.None,
+                                trailing = { if (task.running) StatusDot(true) }) {
+                                backToAllTasks = false
+                                detail = OverviewDetail.TaskLog(task)
+                            }
+                        }
+                        CardDivider()
+                        ListRow(tr("查看全部"), value = "${ov.backgroundTasks.size}") {
+                            backToAllTasks = false
+                            detail = OverviewDetail.AllTasks
                         }
                     }
                 }
-
-                CardGroup {
-                    ListRow("Review", Icons.Rounded.Difference, value = reviewCount.takeIf { it > 0 }?.toString()) { detail = OverviewDetail.Review }
-                    CardDivider()
-                    ListRow("Files", Icons.Rounded.Description, value = ov.artifacts.size.takeIf { it > 0 }?.toString()) { detail = OverviewDetail.Files }
-                    CardDivider()
-                    ListRow(tr("终端"), Icons.Rounded.Terminal, value = commands.size.takeIf { it > 0 }?.toString()) { detail = OverviewDetail.Terminals }
-                    CardDivider()
-                    ListRow(tr("插件扩展"), Icons.Rounded.Extension) { onClose(); onOpenCustomizations() }
-                }
-
-                // 子代理
-                SectionLabel(tr("子代理") + " · ${ov.subagents.size}")
-                if (ov.subagents.isEmpty()) {
-                    CardBox { Text(tr("暂无子代理"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } else CardGroup {
-                    ov.subagents.take(5).forEachIndexed { i, sa ->
-                        if (i > 0) CardDivider()
-                        val sub = listOfNotNull(
-                            sa.typeName.takeIf { it.isNotBlank() && it != sa.role },
-                            "${sa.steps} ${tr("步")}",
-                            if (sa.killed) tr("已中止") else if (isRunning(sa.status)) tr("运行中") else tr("已完成"),
-                        ).joinToString(" · ")
-                        ListRow(sa.role, Icons.Rounded.SmartToy, desc = sub, end = RowEnd.None,
-                            trailing = { if (isRunning(sa.status)) StatusDot(true) }) { detail = OverviewDetail.Subagent(sa) }
-                    }
-                }
-
-                // 后台任务（和电脑同步，先显示 3 条 + 查看全部）
-                SectionLabel(tr("后台任务") + " · ${ov.backgroundTasks.size}")
-                if (ov.backgroundTasks.isEmpty()) {
-                    CardBox { Text(tr("暂无后台任务"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } else CardGroup {
-                    val runningFirst = ov.backgroundTasks.filter { it.running }
-                    val previewList = if (runningFirst.isNotEmpty()) runningFirst.take(3) else ov.backgroundTasks.take(3)
-                    previewList.forEachIndexed { i, task ->
-                        if (i > 0) CardDivider()
-                        ListRow(task.title, Icons.Rounded.Terminal, end = RowEnd.None,
-                            trailing = { if (task.running) StatusDot(true) }) { detail = OverviewDetail.TaskLog(task) }
-                    }
-                    CardDivider()
-                    ListRow(tr("查看全部"), value = "${ov.backgroundTasks.size}") { detail = OverviewDetail.AllTasks }
-                }
+            } else {
+                OverviewDetailContent(
+                    vm = vm,
+                    chatId = chatId,
+                    detail = d,
+                    onBack = onDetailBack,
+                    onOpenTask = {
+                        backToAllTasks = true
+                        detail = OverviewDetail.TaskLog(it)
+                    },
+                    onDismiss = dismiss,
+                )
             }
         }
-    } else {
-        // 点击弹出菜单某一项后展开的二级详情弹窗
-        OverviewDetailSheet(
-            vm = vm,
-            chatId = chatId,
-            detail = d,
-            onBack = { detail = null },
-            onOpenTask = { detail = OverviewDetail.TaskLog(it) },
-            onClose = onClose,
-        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OverviewDetailSheet(
+private fun OverviewDetailContent(
     vm: AppViewModel,
     chatId: String,
     detail: OverviewDetail,
     onBack: () -> Unit,
     onOpenTask: (BackgroundTaskItem) -> Unit,
-    onClose: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val chat by vm.chat.collectAsState()
     val ov by vm.overview.collectAsState()
@@ -251,22 +316,16 @@ private fun OverviewDetailSheet(
         OverviewDetail.Files -> tr("产物与文件")
         OverviewDetail.Terminals -> tr("终端命令")
         OverviewDetail.AllTasks -> "${tr("后台任务")} (${ov.backgroundTasks.size})"
-        is OverviewDetail.Subagent -> "${tr("子代理")} · ${detail.item.role}"
         is OverviewDetail.TaskLog -> detail.item.title
     }
 
-    AppBottomSheet(
-        onDismissRequest = onClose,
-        containerColor = MaterialTheme.colorScheme.surface,
-        onBack = onBack,
-    ) { dismiss ->
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.84f).navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                IconButton(onClick = dismiss) { Icon(Icons.Rounded.Close, "关闭") }
-            }
+    Column(Modifier.fillMaxWidth().fillMaxHeight(0.84f).navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "关闭") }
+        }
             when (detail) {
                 OverviewDetail.Review -> {
                     val stepDiffs = remember(chat.steps) {
@@ -519,45 +578,7 @@ private fun OverviewDetailSheet(
                         }
                     }
                 }
-
-                is OverviewDetail.Subagent -> {
-                    val sa = detail.item
-                    val steps by produceState<List<Step>?>(null, sa.id) {
-                        value = vm.loadSubagentSteps(sa.id).filter { it.kind != "hidden" }
-                    }
-                    when (val list = steps) {
-                        null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-                        }
-                        emptyList<Step>() -> EmptyBox(tr("子代理暂无可显示的步骤"))
-                        else -> LazyColumn(
-                            Modifier.weight(1f).noSheetOverscroll(),
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            items(list, key = { it.i }) { st ->
-                                Surface(shape = RoundedCornerShape(20.dp), color = sheetCardColor(), modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            when (st.kind) { "user" -> tr("任务指令"); "assistant" -> tr("子代理回复"); else -> st.title },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = accentText(MaterialTheme.colorScheme.primary),
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        if (st.text.isNotBlank()) {
-                                            Text(st.text, style = MaterialTheme.typography.bodySmall, maxLines = 16, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        if (st.sub.isNotBlank()) {
-                                            Text(st.sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
-        }
     }
 }
 

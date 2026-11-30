@@ -114,11 +114,15 @@ private fun Root(vm: AppViewModel) {
     val browserOpen by vm.browserOpen.collectAsState()
     val browserExplicitUrl by vm.browserExplicitUrl.collectAsState()
     val chatState by vm.chat.collectAsState()
+    val parentStack by vm.parentStack.collectAsState()
     // 侧边栏一打开（点按钮或右滑）就收起键盘
     LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == DrawerValue.Open) focusManager.clearFocus(force = true) }
 
     BackHandler(enabled = drawer.isOpen && !settings) { scope.launch { drawer.close() } }
     BackHandler(enabled = settings) { screen = "chat" }
+    BackHandler(enabled = !settings && !drawer.isOpen && (parentStack.isNotEmpty() || chatState.conv?.isSubagent == true)) {
+        vm.backToParent { showOverview = true }
+    }
 
     val secondaryTransition = updateTransition(targetState = screen.takeIf { it != "chat" }, label = "secondaryNav")
     // 等二级页面完全滑入盖住抽屉后再静默收起抽屉，避免抽屉关闭动画与页面切换打架闪烁

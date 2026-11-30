@@ -73,6 +73,7 @@ import com.local.agremote.Translator
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.outlined.ThumbDown
@@ -238,17 +239,23 @@ fun ChatScreen(
         }
     }
     val voiceCall by vm.voiceCall.collectAsState()
+    val parentStack by vm.parentStack.collectAsState()
     val curConv = s.conv ?: s.id?.let { id -> list.find { it.id == id } }
+    val inSubagent = parentStack.isNotEmpty() || curConv?.isSubagent == true
     val focusManager = LocalFocusManager.current
     val visible = remember(s.steps) { s.steps.filter { it.kind != "hidden" } }
     val running = isRunning(s.conv?.status)
-    // 正在干活：电脑说在运行、刚发出的消息还没回音、或者最后一条还是我的消息
-    val working = running || s.pending != null || (visible.lastOrNull()?.kind == "user" && s.conv?.status != "idle")
-    val turnActive = working || visible.any { it.status == "running" || it.status == "waiting" }
     val lastUserIdx = remember(visible) { visible.indexOfLast { it.kind == "user" } }
     val currentTurnSteps = remember(visible, lastUserIdx) { if (lastUserIdx >= 0) visible.drop(lastUserIdx + 1) else visible }
+    // 正在干活：电脑说在运行、刚发出的消息还没回音、或者最后一条还是我的消息
+    val working = running || s.pending != null || (visible.lastOrNull()?.kind == "user" && s.conv?.status != "idle")
+    val turnActive = working || currentTurnSteps.any { it.status == "running" || it.status == "waiting" }
     val activePlan = remember(currentTurnSteps) { currentTurnSteps.lastOrNull { it.kind == "plan" }?.plan.orEmpty() }
+    val planHasOpenSteps = remember(activePlan) { activePlan.any { it.status == "pending" || it.status == "in_progress" } }
+    val showPlanCard = s.pending == null && turnActive && planHasOpenSteps
     val activeFocus = remember(currentTurnSteps) { currentTurnSteps.lastOrNull { it.kind == "focus" }?.text.orEmpty() }
+    var revertTarget by remember(s.id) { mutableStateOf<Step?>(null) }
+    var revertFiles by remember(s.id) { mutableStateOf(true) }
     // 实时语音的记录和普通消息分开存：按开始时间插进消息流里
     val rows = remember(visible, s.voiceChats, turnActive) { withVoiceChats(groupRows(visible, turnActive), s.voiceChats) }
     val listState = remember(s.id) { LazyListState() }
@@ -293,10 +300,18 @@ fun ChatScreen(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surface,
                 ),
-                navigationIcon = { IconButton(onClick = { focusManager.clearFocus(); onMenu() }) { Icon(Icons.Rounded.Menu, "对话列表") } },
+                navigationIcon = {
+                    if (inSubagent) {
+                        IconButton(onClick = { focusManager.clearFocus(); vm.backToParent { onShowOverview(true) } }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("返回"))
+                        }
+                    } else {
+                        IconButton(onClick = { focusManager.clearFocus(); onMenu() }) { Icon(Icons.Rounded.Menu, "对话列表") }
+                    }
+                },
                 title = {
-                    // 项目里的对话：“项目 / 对话标题”；项目里的新对话：项目图标 + 项目名（照 Claude）
-                    val projName = if (s.id == null) newProjName
+                    // 项目里的对话：“项目 / 对话标题”；子代理对话：直接显示子代理角色/标题
+                    val projName = if (inSubagent) "" else if (s.id == null) newProjName
                         else projects.find { !it.sidecar && s.id in it.conversations }?.name ?: ""
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (projName.isNotBlank()) {
@@ -384,14 +399,14 @@ fun ChatScreen(
                             val lastIsRunningProcess = rows.lastOrNull()?.let { it is ChatRow.Process && it.answer == null } == true
                             WorkingRow(s.conv?.status == "canceling", if (lastIsRunningProcess) "" else activeFocus)
                         }
-                        if (s.bgTasks.isNotEmpty()) item(key = "bg_tasks") {
+                        if (s.bgTasks.isNotEmpty()) item(key = "bg_tasks:$chatId") {
                             RunningTasksCard(s.bgTasks) { focusManager.clearFocus(); onShowOverview(true) }
                         }
-                        if ((turnActive || s.bgTasks.isNotEmpty()) && activePlan.isNotEmpty()) item(key = "plan_card") {
+                        if (showPlanCard) item(key = "plan_card:$chatId") {
                             PlanChecklistCard(activePlan)
                         }
-                        s.pending?.let { p -> item(key = "pending") { UserBubble(vm, p, local = s.pendingFiles, mentions = s.pendingMentions) } }
-                        items(queuedRev, key = { "q_" + it.id }) { q ->
+                        s.pending?.let { p -> item(key = "pending:$chatId") { UserBubble(vm, p, local = s.pendingFiles, mentions = s.pendingMentions) } }
+                        items(queuedRev, key = { "q_${chatId}_" + it.id }) { q ->
                             val busyNow = q.id in sendingQueuedIds
                             UserBubble(
                                 vm, q.text,
@@ -403,10 +418,17 @@ fun ChatScreen(
                                 onDeleteQueued = if (busyNow) null else ({ vm.deleteQueued(q) }),
                             )
                         }
-                        items(rowsRev, key = { it.key }) { r ->
+                        items(rowsRev, key = { "${chatId}:${it.key}" }) { r ->
                             when (r) {
-                                is ChatRow.Single -> StepItem(vm, chatId, hasWorkspace, r.step)
-                                is ChatRow.Process -> ProcessBlock(vm, chatId, r, listState)
+                                is ChatRow.Single -> StepItem(
+                                    vm, chatId, hasWorkspace, r.step,
+                                    onOpenSubagent = { sid, hint -> focusManager.clearFocus(); vm.openSubagent(sid, hint) },
+                                    onRevert = { revertFiles = true; revertTarget = r.step },
+                                )
+                                is ChatRow.Process -> ProcessBlock(
+                                    vm, chatId, r, listState,
+                                    onOpenSubagent = { sid, hint -> focusManager.clearFocus(); vm.openSubagent(sid, hint) },
+                                )
                                 is ChatRow.Answer -> AnswerBody(
                                     vm,
                                     r.step,
@@ -419,7 +441,7 @@ fun ChatScreen(
                             }
                         }
                         if (s.hasMoreHistory) {
-                            item(key = "loading_history") {
+                            item(key = "loading_history:$chatId") {
                                 LaunchedEffect(chatId, s.steps.size) { vm.loadMoreHistory(chatId) }
                                 Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.2.dp)
@@ -468,6 +490,63 @@ fun ChatScreen(
     val preview by vm.preview.collectAsState()
     preview?.let { PreviewDialog(it) { vm.openPreview(null) } }
     voiceCall?.let { VoiceCallScreen(vm, it) }
+    val targetRevert = revertTarget
+    val revertChatId = s.id
+    if (targetRevert != null && revertChatId != null) {
+        AppAlertDialog(
+            onDismissRequest = { revertTarget = null },
+            title = { Text(tr("撤回到此消息？")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("将撤回此消息及之后的回复，并把消息内容放回输入框。"))
+                    if (targetRevert.text.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                targetRevert.text.trim(),
+                                Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { revertFiles = !revertFiles }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = revertFiles,
+                            onCheckedChange = { revertFiles = it },
+                        )
+                        Text(
+                            tr("还原文件更改"),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val t = targetRevert
+                    val rf = revertFiles
+                    revertTarget = null
+                    vm.revertToStep(revertChatId, t.i, t.text, rf)
+                }) { Text(tr("撤回")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { revertTarget = null }) { Text(tr("取消")) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -945,7 +1024,14 @@ private fun NavRow(title: String, value: String, onClick: () -> Unit) {
 
 
 @Composable
-private fun StepItem(vm: AppViewModel, chatId: String, hasWorkspace: Boolean, step: Step) {
+private fun StepItem(
+    vm: AppViewModel,
+    chatId: String,
+    hasWorkspace: Boolean,
+    step: Step,
+    onOpenSubagent: (String, String) -> Unit = { _, _ -> },
+    onRevert: () -> Unit = {},
+) {
     when {
         step.waiting != null -> WaitingCard(vm, hasWorkspace, step)
         step.kind == "user" -> UserBubble(
@@ -953,11 +1039,11 @@ private fun StepItem(vm: AppViewModel, chatId: String, hasWorkspace: Boolean, st
             remote = step.attachments,
             mentions = step.mentions,
             time = step.time,
-            onRevert = { revertFiles -> vm.revertToStep(chatId, step.i, step.text, revertFiles) },
+            onRevert = onRevert,
         )
         step.kind == "assistant" -> AnswerBody(vm, step)
         step.kind == "error" -> ErrorCard(step.text)
-        else -> ToolRow(step)
+        else -> ToolRow(chatId, step, onOpenSubagent)
     }
 }
 
@@ -972,9 +1058,7 @@ private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.ag
                        onSendNow: (() -> Unit)? = null,
                        onEditQueued: (() -> Unit)? = null,
                        onDeleteQueued: (() -> Unit)? = null,
-                       onRevert: ((Boolean) -> Unit)? = null) {
-    var confirmRevert by remember { mutableStateOf(false) }
-    var revertFiles by remember { mutableStateOf(true) }
+                       onRevert: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalAlignment = Alignment.End) {
         if (mentions.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1232,46 +1316,12 @@ private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.ag
                     }
                 }
                 if (onRevert != null) {
-                    IconButton(onClick = { revertFiles = true; confirmRevert = true }, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onRevert, modifier = Modifier.size(30.dp)) {
                         Icon(Undo2Icon, tr("撤回"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
                     }
                 }
             }
         }
-    }
-    if (confirmRevert) {
-        AppAlertDialog(
-            onDismissRequest = { confirmRevert = false },
-            title = { Text(tr("撤回到此消息？")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(tr("将撤回此消息及之后的回复，并把消息内容放回输入框。"))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { revertFiles = !revertFiles }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = revertFiles,
-                            onCheckedChange = { revertFiles = it },
-                        )
-                        Text(
-                            tr("还原文件更改"),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmRevert = false; onRevert?.invoke(revertFiles) }) { Text(tr("撤回")) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRevert = false }) { Text(tr("取消")) }
-            },
-        )
     }
 }
 
@@ -1642,7 +1692,13 @@ private fun FilesChangedCard(r: ChatRow.FileSummary, onReview: () -> Unit) {
 }
 
 @Composable
-private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process, listState: LazyListState) {
+private fun ProcessBlock(
+    vm: AppViewModel,
+    chatId: String,
+    r: ChatRow.Process,
+    listState: LazyListState,
+    onOpenSubagent: (String, String) -> Unit = { _, _ -> },
+) {
     var open by rememberSaveable(chatId, r.key) { mutableStateOf(false) }
     var showBody by remember(chatId, r.key) { mutableStateOf(open) }
     var animating by remember(chatId, r.key) { mutableStateOf(false) }
@@ -1845,7 +1901,7 @@ private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process, l
                         if (st.kind == "assistant") {
                             if (st.thinking.isNotBlank()) ThinkingBody(vm, chatId, st)
                             if (st !== r.answer) AnswerBody(vm, st, copy = false)
-                        } else ToolRow(st)
+                        } else ToolRow(chatId, st, onOpenSubagent)
                     }
                 }
             }
@@ -1971,6 +2027,7 @@ private fun AnswerBody(
 }
 
 private fun iconFor(step: Step): ImageVector = when {
+    step.subagentId.isNotBlank() || step.type.contains("subagent") -> Icons.Rounded.SmartToy
     step.kind == "file" -> Icons.Rounded.EditNote
     step.type.contains("command") || step.type.contains("terminal") -> Icons.Rounded.Terminal
     step.type.startsWith("view") -> Icons.Rounded.Description
@@ -1981,8 +2038,14 @@ private fun iconFor(step: Step): ImageVector = when {
 }
 
 @Composable
-private fun ToolRow(step: Step) {
-    var open by rememberSaveable(step.i) { mutableStateOf(false) }
+private fun ToolRow(
+    chatId: String,
+    step: Step,
+    onOpenSubagent: ((String, String) -> Unit)? = null,
+) {
+    var open by rememberSaveable(chatId, step.i) { mutableStateOf(false) }
+    val subId = step.subagentId.takeIf { it.isNotBlank() }
+    val canOpenSub = subId != null && onOpenSubagent != null
     val hasMore = step.detail.isNotBlank() || step.sub.isNotBlank()
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1991,7 +2054,10 @@ private fun ToolRow(step: Step) {
     ) {
         Column {
             Row(
-                Modifier.fillMaxWidth().clickable(enabled = hasMore) { open = !open }.padding(horizontal = 12.dp, vertical = 9.dp),
+                Modifier.fillMaxWidth().clickable(enabled = canOpenSub || hasMore) {
+                    if (subId != null && onOpenSubagent != null) onOpenSubagent.invoke(subId, step.text.ifBlank { step.title })
+                    else open = !open
+                }.padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(iconFor(step), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
@@ -2005,6 +2071,10 @@ private fun ToolRow(step: Step) {
                 }
                 Spacer(Modifier.width(8.dp))
                 StepStatusIcon(step.status)
+                if (canOpenSub) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (open) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

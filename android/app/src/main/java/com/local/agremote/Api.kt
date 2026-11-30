@@ -24,6 +24,8 @@ data class Conversation(
     val unread: Boolean = false,
     val waiting: Boolean = false,
     val permissionPreset: String = "",
+    val parentId: String = "",
+    val isSubagent: Boolean = false,
 )
 
 /** 要随消息发给 agent 的附件（照片、文件）。 */
@@ -205,6 +207,7 @@ data class Step(
     val additions: Int = 0,
     val deletions: Int = 0,
     val plan: List<PlanStep> = emptyList(),
+    val subagentId: String = "",
 )
 
 class ApiException(val code: Int, message: String) : IOException(message)
@@ -480,8 +483,10 @@ class Api(private val prefs: Prefs) {
 
     suspend fun annotate(id: String, body: JSONObject) { post("/api/conversations/$id/annotate", body) }
     suspend fun delete(id: String) { post("/api/conversations/$id/delete", JSONObject()) }
-    suspend fun revert(id: String, stepIndex: Int, revertFiles: Boolean = true) {
-        post("/api/conversations/$id/revert", JSONObject().put("stepIndex", stepIndex).put("revertFiles", revertFiles))
+    suspend fun revert(id: String, stepIndex: Int, revertFiles: Boolean = true, expectedText: String = "") {
+        val body = JSONObject().put("stepIndex", stepIndex).put("revertFiles", revertFiles)
+        if (expectedText.isNotBlank()) body.put("expectedText", expectedText)
+        post("/api/conversations/$id/revert", body)
     }
 
     suspend fun models(): ModelsPayload {
@@ -928,6 +933,8 @@ class Api(private val prefs: Prefs) {
         pinned = o.optBoolean("pinned"), archived = o.optBoolean("archived"), unread = o.optBoolean("unread"),
         waiting = o.optBoolean("waiting"),
         permissionPreset = o.optString("permissionPreset"),
+        parentId = o.optString("parentId"),
+        isSubagent = o.optBoolean("isSubagent"),
     )
 
     internal fun parseStep(o: JSONObject): Step {
@@ -976,6 +983,7 @@ class Api(private val prefs: Prefs) {
                     if (title.isBlank()) null else PlanStep(title, x.optString("status", "pending"))
                 }
             },
+            subagentId = o.optString("subagentId"),
         )
     }
 }

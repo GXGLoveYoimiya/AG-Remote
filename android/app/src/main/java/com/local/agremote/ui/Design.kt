@@ -181,7 +181,7 @@ fun UsageCard(name: String, usedFraction: Double, resetText: String, desc: Strin
     }
 }
 
-/** 底部的撤销提示：深色圆角条 + “撤销”按钮，几秒后自动消失。 */
+/** 底部的撤销提示：跟随当前浅/深色模式的圆角提示条 + “撤销”按钮，几秒后自动消失。 */
 @Composable
 fun UndoBar(vm: com.local.agremote.AppViewModel, modifier: Modifier = Modifier) {
     val host = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
@@ -204,9 +204,17 @@ fun UndoBar(vm: com.local.agremote.AppViewModel, modifier: Modifier = Modifier) 
         }
     }
     androidx.compose.material3.SnackbarHost(host, modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp)) { d ->
-        androidx.compose.material3.Snackbar(d, shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            actionColor = MaterialTheme.colorScheme.inversePrimary)
+        val shape = RoundedCornerShape(16.dp)
+        androidx.compose.material3.Snackbar(
+            d,
+            modifier = Modifier
+                .shadow(6.dp, shape)
+                .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape),
+            shape = shape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            actionColor = accentText(),
+        )
     }
 }
 
