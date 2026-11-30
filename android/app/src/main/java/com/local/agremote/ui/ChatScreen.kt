@@ -548,17 +548,12 @@ internal fun ModelSheet(
     val effExecutorLevels = executorFams.find { it.first == effExecutor?.family }?.second ?: emptyList()
 
     var page by remember { mutableStateOf("main") }
-    var orchLevelsReturnTo by remember { mutableStateOf("orchestrator") }
     val orchThinkingSummary = listOfNotNull(
         effPlanner?.level?.takeIf { it.isNotBlank() },
         effExecutor?.level?.takeIf { it.isNotBlank() },
     ).distinct().joinToString(" / ")
-    fun pageDepth(p: String): Int = when (p) {
-        "main" -> 0
-        "orch_levels" -> 2
-        else -> 1
-    }
-    fun goBack() { page = if (page == "orch_levels") orchLevelsReturnTo else "main" }
+    fun pageDepth(p: String): Int = if (p == "main") 0 else 1
+    fun goBack() { page = "main" }
 
     // 换系列时尽量保持同样的思考强度
     fun pickFamily(levels: List<ModelInfo>) {
@@ -627,7 +622,7 @@ internal fun ModelSheet(
                                     }
                                 }
                                 if (curIsOrch && (effPlannerLevels.size > 1 || effExecutorLevels.size > 1)) {
-                                    Group { NavRow(tr("思考强度"), orchThinkingSummary) { orchLevelsReturnTo = "main"; page = "orch_levels" } }
+                                    Group { NavRow(tr("思考强度"), orchThinkingSummary) { page = "orch_levels" } }
                                 } else if (!curIsOrch && curLevels.size > 1 && cur?.grouped == true) {
                                     Group { NavRow(tr("思考强度"), cur.level) { page = "levels" } }
                                 }
@@ -662,9 +657,6 @@ internal fun ModelSheet(
                                                 }
                                             }
                                         }
-                                    }
-                                    if (effPlannerLevels.size > 1 || effExecutorLevels.size > 1) {
-                                        Group { NavRow(tr("思考强度"), orchThinkingSummary) { orchLevelsReturnTo = "orchestrator"; page = "orch_levels" } }
                                     }
                                 } else {
                                     Group {
@@ -1954,10 +1946,18 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                                 ) {
                                     if (modelLabel.contains('\n')) {
                                         val parts = modelLabel.split('\n', limit = 2)
-                                        val twoLineStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 16.sp)
+                                        val twoLineStyle = MaterialTheme.typography.bodyLarge.copy(
+                                            fontSize = 14.sp,
+                                            lineHeight = 14.sp,
+                                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                                            ),
+                                        )
                                         Column(
                                             Modifier.height(44.dp).padding(horizontal = 16.dp),
-                                            verticalArrangement = Arrangement.Center,
+                                            verticalArrangement = Arrangement.spacedBy((-5).dp, Alignment.CenterVertically),
                                             horizontalAlignment = Alignment.Start,
                                         ) {
                                             Text(parts[0], style = twoLineStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -263,6 +263,7 @@ fun BrowserDialog(
     var cursorNorm by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
     var lastMoveSentAt by remember { mutableStateOf(0L) }
     var leftDragging by remember { mutableStateOf(false) }
+    var leftLocked by remember { mutableStateOf(false) }
     var pcCursor by remember { mutableStateOf<com.local.agremote.PcCursor?>(null) }
     var lastCursorId by remember { mutableStateOf("") }
     var cursorScale by remember { mutableFloatStateOf(vm.prefs.cursorScale) }
@@ -1634,29 +1635,45 @@ fun BrowserDialog(
                             return Offset((ux - bw / 2f) * scale + bw / 2f + offset.x, (uy - bh / 2f) * scale + bh / 2f + offset.y)
                         }
 
-                        var lastQuickTapAt by remember { mutableStateOf(0L) }
+                        var pendingClickJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                        DisposableEffect(controlMode) {
+                            onDispose {
+                                pendingClickJob?.cancel()
+                                pendingClickJob = null
+                                if (leftLocked) {
+                                    leftLocked = false
+                                    leftDragging = false
+                                    vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y)
+                                }
+                            }
+                        }
                         Box(
                             Modifier
                                 .fillMaxSize()
                                 .then(
                                     if (controlMode == "mouse") {
                                         // 完整虚拟鼠标触控板手势：
-                                        // 单指滑动=移动鼠标；轻点=左键；双击并按住=按住左键拖拽；快速双击=双击；长按=右键；双指=缩放平移
+                                        // 单指滑动=移动鼠标；轻点=延迟左键（避免双击拖拽误触双击）；双击并按住=按住左键拖拽；快速双击=双击；长按=右键；双指=缩放平移
                                         Modifier.pointerInput(captureCrop, bmp.width, bmp.height) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                                val downTime = System.currentTimeMillis()
                                                 val downPos = down.position
-                                                val isSecondTap = (downTime - lastQuickTapAt) <= 320L
+                                                val isSecondTap = !leftLocked && pendingClickJob?.isActive == true
+                                                if (isSecondTap) {
+                                                    pendingClickJob?.cancel()
+                                                    pendingClickJob = null
+                                                }
                                                 var moved = false
                                                 var multi = false
                                                 var leftHeld = false
+                                                var wasLeftHeld = false
                                                 var rightFired = false
                                                 var prevDist = 0f
                                                 var prevCent = Offset.Zero
 
                                                 // 长按计时（非双击第二次按下时，450ms 触发右键；双击第二次按下时，150ms 自动进入按住左键）
                                                 val holdJob = scope.launch {
+                                                    if (leftLocked) return@launch
                                                     if (isSecondTap) {
                                                         delay(150)
                                                         if (!multi && !leftHeld) {
@@ -1687,7 +1704,7 @@ fun BrowserDialog(
                                                                 holdJob.cancel()
                                                                 if (leftHeld) {
                                                                     leftHeld = false
-                                                                    leftDragging = false
+                                                                    leftDragging = leftLocked
                                                                     vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y)
                                                                 }
                                                                 val p0 = pressed[0].position
@@ -1748,27 +1765,39 @@ fun BrowserDialog(
                                                     }
                                                 } finally {
                                                     holdJob.cancel()
+                                                    if (leftHeld) {
+                                                        wasLeftHeld = true
+                                                        leftHeld = false
+                                                        leftDragging = leftLocked
+                                                        if (moved) vm.sendBrowserInput("move", captureCrop, cursorNorm.x, cursorNorm.y)
+                                                        vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                                    }
                                                 }
 
-                                                if (leftHeld) {
-                                                    leftDragging = false
-                                                    lastQuickTapAt = 0L
-                                                    vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
-                                                } else if (!multi && !rightFired) {
+                                                if (!wasLeftHeld && !multi && !rightFired) {
                                                     if (moved) {
                                                         // 拖动结束补发最终坐标，确保电脑鼠标和虚拟箭头完全重合
-                                                        lastQuickTapAt = 0L
                                                         vm.sendBrowserInput("move", captureCrop, cursorNorm.x, cursorNorm.y)
+                                                    } else if (leftLocked) {
+                                                        // 锁定按住左键时轻点画面：释放锁定左键
+                                                        leftLocked = false
+                                                        leftDragging = false
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
                                                     } else if (isSecondTap) {
-                                                        // 快速双击（第二次没按住也没拖动）→ 发送双击
-                                                        lastQuickTapAt = 0L
+                                                        // 快速双击（第二次没按住也没拖动）→ 发送纯双击
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         vm.sendBrowserInput("dblclick", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
                                                     } else {
-                                                        // 普通轻点 → 左键单击，并记录时间以便紧接着“双击并按住”进入拖拽
-                                                        lastQuickTapAt = System.currentTimeMillis()
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        vm.sendBrowserInput("click", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                                        // 普通轻点 → 延迟 320ms 发送左键单击，若紧接着第二下按下则取消，避免触发系统双击
+                                                        val tapNorm = cursorNorm
+                                                        pendingClickJob?.cancel()
+                                                        pendingClickJob = scope.launch {
+                                                            delay(320)
+                                                            pendingClickJob = null
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            vm.sendBrowserInput("click", captureCrop, tapNorm.x, tapNorm.y) { refreshSoon() }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1791,61 +1820,70 @@ fun BrowserDialog(
                                                     vm.sendBrowserInput("touchdown", captureCrop, lastNorm.x, lastNorm.y)
                                                 }
 
-                                                while (true) {
-                                                    val ev = awaitPointerEvent()
-                                                    val pressed = ev.changes.filter { it.pressed }
-                                                    if (pressed.isEmpty()) break
+                                                try {
+                                                    while (true) {
+                                                        val ev = awaitPointerEvent()
+                                                        val pressed = ev.changes.filter { it.pressed }
+                                                        if (pressed.isEmpty()) break
 
-                                                    if (pressed.size >= 2) {
-                                                        if (!multi) {
-                                                            multi = true
-                                                            if (touchStarted) {
-                                                                touchStarted = false
-                                                                val n = lastNorm ?: cursorNorm
-                                                                vm.sendBrowserInput("touchcancel", captureCrop, n.x, n.y)
+                                                        if (pressed.size >= 2) {
+                                                            if (!multi) {
+                                                                multi = true
+                                                                if (touchStarted) {
+                                                                    touchStarted = false
+                                                                    val n = lastNorm ?: cursorNorm
+                                                                    vm.sendBrowserInput("touchcancel", captureCrop, n.x, n.y)
+                                                                }
+                                                                val p0 = pressed[0].position
+                                                                val p1 = pressed[1].position
+                                                                prevDist = (p0 - p1).getDistance().coerceAtLeast(1f)
+                                                                prevCent = (p0 + p1) / 2f
+                                                            } else {
+                                                                val p0 = pressed[0].position
+                                                                val p1 = pressed[1].position
+                                                                val dist = (p0 - p1).getDistance().coerceAtLeast(1f)
+                                                                val cent = (p0 + p1) / 2f
+                                                                val zoom = dist / prevDist
+                                                                val pan = cent - prevCent
+                                                                scale = (scale * zoom).coerceIn(1f, 5f)
+                                                                offset = if (scale <= 1.01f) Offset.Zero else offset + pan
+                                                                prevDist = dist
+                                                                prevCent = cent
                                                             }
-                                                            val p0 = pressed[0].position
-                                                            val p1 = pressed[1].position
-                                                            prevDist = (p0 - p1).getDistance().coerceAtLeast(1f)
-                                                            prevCent = (p0 + p1) / 2f
-                                                        } else {
-                                                            val p0 = pressed[0].position
-                                                            val p1 = pressed[1].position
-                                                            val dist = (p0 - p1).getDistance().coerceAtLeast(1f)
-                                                            val cent = (p0 + p1) / 2f
-                                                            val zoom = dist / prevDist
-                                                            val pan = cent - prevCent
-                                                            scale = (scale * zoom).coerceIn(1f, 5f)
-                                                            offset = if (scale <= 1.01f) Offset.Zero else offset + pan
-                                                            prevDist = dist
-                                                            prevCent = cent
+                                                            ev.changes.forEach { it.consume() }
+                                                            continue
                                                         }
-                                                        ev.changes.forEach { it.consume() }
-                                                        continue
-                                                    }
 
-                                                    if (multi) {
-                                                        ev.changes.forEach { it.consume() }
-                                                        continue
-                                                    }
-
-                                                    val ch = pressed[0]
-                                                    val n = toNorm(ch.position)
-                                                    if (n != null && touchStarted) {
-                                                        lastNorm = n
-                                                        cursorNorm = n
-                                                        val now = System.currentTimeMillis()
-                                                        if (now - lastTouchSentAt >= 32L) {
-                                                            lastTouchSentAt = now
-                                                            vm.sendBrowserInput("touchmove", captureCrop, n.x, n.y)
+                                                        if (multi) {
+                                                            ev.changes.forEach { it.consume() }
+                                                            continue
                                                         }
-                                                        ch.consume()
-                                                    }
-                                                }
 
-                                                if (touchStarted) {
-                                                    val n = lastNorm ?: cursorNorm
-                                                    vm.sendBrowserInput("touchup", captureCrop, n.x, n.y) { refreshSoon() }
+                                                        val ch = pressed[0]
+                                                        val n = toNorm(ch.position)
+                                                        if (n != null && touchStarted) {
+                                                            lastNorm = n
+                                                            cursorNorm = n
+                                                            val now = System.currentTimeMillis()
+                                                            if (now - lastTouchSentAt >= 32L) {
+                                                                lastTouchSentAt = now
+                                                                vm.sendBrowserInput("touchmove", captureCrop, n.x, n.y)
+                                                            }
+                                                            ch.consume()
+                                                        }
+                                                    }
+
+                                                    if (touchStarted) {
+                                                        touchStarted = false
+                                                        val n = lastNorm ?: cursorNorm
+                                                        vm.sendBrowserInput("touchup", captureCrop, n.x, n.y) { refreshSoon() }
+                                                    }
+                                                } finally {
+                                                    if (touchStarted) {
+                                                        touchStarted = false
+                                                        val n = lastNorm ?: cursorNorm
+                                                        vm.sendBrowserInput("touchcancel", captureCrop, n.x, n.y)
+                                                    }
                                                 }
                                             }
                                         }
@@ -2049,13 +2087,33 @@ fun BrowserDialog(
                         else {
                         if (controlMode == "mouse") {
                             ToolPill(
+                                selected = leftLocked,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    vm.sendBrowserInput("click", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                    if (leftLocked) {
+                                        leftLocked = false
+                                        leftDragging = false
+                                        vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                    } else {
+                                        vm.sendBrowserInput("click", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                    }
+                                },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (leftLocked) {
+                                        leftLocked = false
+                                        leftDragging = false
+                                        vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
+                                    } else {
+                                        leftLocked = true
+                                        leftDragging = true
+                                        vm.sendBrowserInput("mousedown", captureCrop, cursorNorm.x, cursorNorm.y)
+                                    }
                                 },
                                 label = { FitText(tr("左键"), maxSp = 13f) },
                             )
                             ToolPill(
+                                repeatOnHold = true,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     vm.sendBrowserInput("rightclick", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
@@ -2063,6 +2121,7 @@ fun BrowserDialog(
                                 label = { FitText(tr("右键"), maxSp = 13f) },
                             )
                             ToolPill(
+                                repeatOnHold = true,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     vm.sendBrowserInput("dblclick", captureCrop, cursorNorm.x, cursorNorm.y) { refreshSoon() }
@@ -2080,24 +2139,29 @@ fun BrowserDialog(
                             label = { FitText(if (showRemoteKeyboard) tr("收起键盘") else tr("键盘编辑"), maxSp = 13f) },
                         )
                         ToolPill(
+                            repeatOnHold = true,
                             onClick = { vm.sendBrowserInput("wheel", captureCrop, cursorNorm.x, cursorNorm.y, delta = 360) { refreshSoon() } },
                             leadingIcon = { Icon(Icons.Rounded.KeyboardArrowUp, null, Modifier.size(15.dp)) },
                             label = { FitText(tr("上滚"), maxSp = 13f) },
                         )
                         ToolPill(
+                            repeatOnHold = true,
                             onClick = { vm.sendBrowserInput("wheel", captureCrop, cursorNorm.x, cursorNorm.y, delta = -360) { refreshSoon() } },
                             leadingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(15.dp)) },
                             label = { FitText(tr("下滚"), maxSp = 13f) },
                         )
                         ToolPill(
+                            repeatOnHold = true,
                             onClick = { vm.sendBrowserInput("key", captureCrop, key = "enter") { refreshSoon() } },
                             label = { FitText(tr("回车"), maxSp = 13f) },
                         )
                         ToolPill(
+                            repeatOnHold = true,
                             onClick = { vm.sendBrowserInput("key", captureCrop, key = "backspace") { refreshSoon() } },
                             label = { FitText(tr("退格"), maxSp = 13f) },
                         )
                         ToolPill(
+                            repeatOnHold = true,
                             onClick = { vm.sendBrowserInput("key", captureCrop, key = "esc") { refreshSoon() } },
                             label = { FitText("Esc", maxSp = 13f) },
                         )
@@ -2232,10 +2296,86 @@ private fun TogglePill(selected: Boolean, onClick: () -> Unit, label: @Composabl
     }
 }
 
-/** 操作胶囊（左键、右键、滚动、回车…）：统一固定宽高，多语言下尺寸一致不跳动。 */
+/** 操作胶囊（左键、右键、滚动、回车…）：统一固定宽高，多语言下尺寸一致不跳动；支持长按锁定或连发。 */
 @Composable
-private fun ToolPill(onClick: () -> Unit, label: @Composable () -> Unit, leadingIcon: (@Composable () -> Unit)? = null) =
-    TogglePill(selected = false, onClick = onClick, label = label, modifier = Modifier.width(88.dp), leadingIcon = leadingIcon)
+private fun ToolPill(
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    selected: Boolean = false,
+    repeatOnHold: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+) {
+    val curOnClick by androidx.compose.runtime.rememberUpdatedState(onClick)
+    val curOnLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
+    val curRepeat by androidx.compose.runtime.rememberUpdatedState(repeatOnHold)
+    val pillScope = rememberCoroutineScope()
+    var pressing by remember { mutableStateOf(false) }
+    val active = selected || pressing
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (active) MaterialTheme.colorScheme.secondaryContainer else sheetCardColor(),
+        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .width(88.dp)
+            .height(36.dp)
+            .clip(RoundedCornerShape(50))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressing = true
+                    var slopped = false
+                    var longTriggered = false
+                    val holdJob = if (curRepeat || curOnLongPress != null) {
+                        pillScope.launch {
+                            kotlinx.coroutines.delay(350)
+                            if (!slopped) {
+                                longTriggered = true
+                                val lp = curOnLongPress
+                                if (lp != null) {
+                                    lp()
+                                } else if (curRepeat) {
+                                    curOnClick()
+                                    while (true) {
+                                        kotlinx.coroutines.delay(100)
+                                        curOnClick()
+                                    }
+                                }
+                            }
+                        }
+                    } else null
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            val ch = pressed[0]
+                            if (ch.isConsumed || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                slopped = true
+                                holdJob?.cancel()
+                                break
+                            }
+                        }
+                    } finally {
+                        holdJob?.cancel()
+                        pressing = false
+                    }
+                    if (!slopped && !longTriggered) curOnClick()
+                }
+            },
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) { leadingIcon(); Spacer(Modifier.width(3.dp)) }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.labelLarge) { label() }
+        }
+    }
+}
 
 /** 菜单最上面那排圆形按钮。 */
 @Composable

@@ -223,6 +223,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     suspend fun loadBrowserActivity(cid: String): BrowserActivityData =
         runCatching { api.browserActivity(cid) }.getOrElse { BrowserActivityData() }
+    private data class BrowserInputCmd(
+        val action: String, val mode: String, val nx: Float, val ny: Float,
+        val delta: Int, val text: String, val key: String, val onDone: () -> Unit,
+    )
+    private val inputQueueLock = Any()
+    private val inputQueue = ArrayDeque<BrowserInputCmd>()
+    private val inputQueueWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private var inputWorkerStarted = false
+
+    private fun startInputWorker() {
+        viewModelScope.launch {
+            while (true) {
+                val cmd = synchronized(inputQueueLock) { inputQueue.removeFirstOrNull() }
+                if (cmd == null) {
+                    inputQueueWake.receive()
+                    continue
+                }
+                val isRelease = cmd.action == "mouseup" || cmd.action == "touchup" || cmd.action == "touchcancel"
+                val isMove = cmd.action == "move" || cmd.action == "touchmove"
+                var errRes: Throwable? = null
+                val attempts = if (isRelease) 3 else 1
+                for (attempt in 0 until attempts) {
+                    val res = runCatching { api.browserInput(cmd.action, cmd.mode, cmd.nx, cmd.ny, cmd.delta, cmd.text, cmd.key) }
+                    if (res.isSuccess) {
+                        errRes = null
+                        cmd.onDone()
+                        break
+                    }
+                    errRes = res.exceptionOrNull()
+                    if (attempt + 1 < attempts) delay(150)
+                }
+                if (errRes != null && !isMove) _toast.tryEmit("操控失败：" + err(errRes))
+            }
+        }
+    }
+
     fun sendBrowserInput(
         action: String,
         mode: String = "screen",
@@ -233,11 +269,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         key: String = "",
         onDone: () -> Unit = {},
     ) {
-        viewModelScope.launch {
-            runCatching { api.browserInput(action, mode, nx, ny, delta, text, key) }
-                .onSuccess { onDone() }
-                .onFailure { _toast.tryEmit("操控失败：" + err(it)) }
+        val cmd = BrowserInputCmd(action, mode, nx, ny, delta, text, key, onDone)
+        val needStart = synchronized(inputQueueLock) {
+            when (action) {
+                "move", "touchmove" -> {
+                    val tail = inputQueue.lastOrNull()
+                    if (tail != null && tail.action == action && tail.mode == mode) inputQueue.removeLast()
+                }
+                "touchcancel" -> while (inputQueue.lastOrNull()?.action == "touchmove") inputQueue.removeLast()
+            }
+            inputQueue.addLast(cmd)
+            if (!inputWorkerStarted) { inputWorkerStarted = true; true } else false
         }
+        if (needStart) startInputWorker()
+        inputQueueWake.trySend(Unit)
     }
     suspend fun readPcFieldText(mode: String = "screen"): String? =
         runCatching { api.browserInput("readfield", mode).optString("text") }.getOrNull()

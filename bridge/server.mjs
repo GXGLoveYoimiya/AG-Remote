@@ -1438,6 +1438,34 @@ function ensureInputDaemon() {
   return p;
 }
 
+let mouseHoldTimer = null;
+let lastMousePos = { nx: 0.5, ny: 0.5 };
+let touchHoldTimer = null;
+let lastTouchPos = { nx: 0.5, ny: 0.5 };
+
+function updateHoldWatchdog(action, nx, ny) {
+  if (action === 'mousedown' || (action === 'move' && mouseHoldTimer)) {
+    lastMousePos = { nx, ny };
+    if (mouseHoldTimer) clearTimeout(mouseHoldTimer);
+    mouseHoldTimer = setTimeout(() => {
+      mouseHoldTimer = null;
+      sendAntigravityInput({ action: 'mouseup', nx: lastMousePos.nx, ny: lastMousePos.ny }).catch(() => {});
+    }, 4000);
+  } else if (action === 'mouseup') {
+    if (mouseHoldTimer) { clearTimeout(mouseHoldTimer); mouseHoldTimer = null; }
+  }
+  if (action === 'touchdown' || (action === 'touchmove' && touchHoldTimer)) {
+    lastTouchPos = { nx, ny };
+    if (touchHoldTimer) clearTimeout(touchHoldTimer);
+    touchHoldTimer = setTimeout(() => {
+      touchHoldTimer = null;
+      sendAntigravityInput({ action: 'touchcancel', nx: lastTouchPos.nx, ny: lastTouchPos.ny }).catch(() => {});
+    }, 4000);
+  } else if (action === 'touchup' || action === 'touchcancel') {
+    if (touchHoldTimer) { clearTimeout(touchHoldTimer); touchHoldTimer = null; }
+  }
+}
+
 function sendAntigravityInput({ action, nx = 0.5, ny = 0.5, delta = 0, text = '', key = '' }) {
   const allowed = new Set(['move', 'mousedown', 'mouseup', 'click', 'dblclick', 'rightclick', 'wheel', 'text', 'key', 'readfield', 'replacefield', 'cursor', 'touchdown', 'touchmove', 'touchup', 'touchcancel']);
   if (!allowed.has(action)) return Promise.reject(new Error('不支持的操作'));
@@ -1449,6 +1477,9 @@ function sendAntigravityInput({ action, nx = 0.5, ny = 0.5, delta = 0, text = ''
   return new Promise((resolve, reject) => {
     let p;
     try { p = ensureInputDaemon(); } catch (e) { return reject(e); }
+    const posX = Number(nx) || 0;
+    const posY = Number(ny) || 0;
+    updateHoldWatchdog(action, posX, posY);
     const timer = setTimeout(() => reject(new Error('操控超时')), 5000);
     inputQueue.push({
       resolve: line => {
@@ -1467,7 +1498,7 @@ function sendAntigravityInput({ action, nx = 0.5, ny = 0.5, delta = 0, text = ''
       },
       reject: err => { clearTimeout(timer); reject(err); },
     });
-    p.stdin.write(`${action}\t${target}\t${Number(nx) || 0}\t${Number(ny) || 0}\t${b64}\n`);
+    p.stdin.write(`${action}\t${target}\t${posX}\t${posY}\t${b64}\n`);
   });
 }
 
