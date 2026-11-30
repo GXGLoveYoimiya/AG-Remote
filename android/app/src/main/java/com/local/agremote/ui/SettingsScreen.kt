@@ -608,7 +608,7 @@ fun UsageSheet(vm: com.local.agremote.AppViewModel, onClose: () -> Unit) {
     val account by vm.account.collectAsState()
     LaunchedEffect(Unit) { vm.loadAccount() }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.padding(top = 28.dp)) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             IconButton(onClick = onClose, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
             Text(tr("用量"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -623,7 +623,7 @@ fun UsageSheet(vm: com.local.agremote.AppViewModel, onClose: () -> Unit) {
                     if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.unit.Velocity.Zero
             }
         }
-        LazyColumn(Modifier.nestedScroll(noSheetUp).navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        LazyColumn(Modifier.fillMaxSize().nestedScroll(noSheetUp).navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             usageItems(vm, account)
         }

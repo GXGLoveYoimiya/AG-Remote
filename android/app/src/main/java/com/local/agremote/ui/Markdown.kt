@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -230,6 +231,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
             onDismissRequest = { expanded = false },
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = bodyBg,
+            modifier = Modifier.padding(top = 28.dp),
         ) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 IconButton(onClick = { expanded = false }, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
@@ -262,7 +264,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
             }
             SelectionContainer {
                 Column(
-                    Modifier.fillMaxWidth().nestedScroll(codeNoSheetUp).verticalScroll(rememberScrollState())
+                    Modifier.fillMaxWidth().fillMaxHeight().nestedScroll(codeNoSheetUp).verticalScroll(rememberScrollState())
                         .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
