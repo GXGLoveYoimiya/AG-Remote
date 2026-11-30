@@ -82,6 +82,7 @@ import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -120,6 +121,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -169,6 +171,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -235,11 +238,12 @@ fun ChatScreen(
     val curConv = s.conv ?: s.id?.let { id -> list.find { it.id == id } }
     val focusManager = LocalFocusManager.current
     val visible = remember(s.steps) { s.steps.filter { it.kind != "hidden" } }
-    // 实时语音的记录和普通消息分开存：按开始时间插进消息流里
-    val rows = remember(visible, s.voiceChats) { withVoiceChats(groupRows(visible), s.voiceChats) }
     val running = isRunning(s.conv?.status)
     // 正在干活：电脑说在运行、刚发出的消息还没回音、或者最后一条还是我的消息
     val working = running || s.pending != null || (visible.lastOrNull()?.kind == "user" && s.conv?.status != "idle")
+    val turnActive = working || visible.any { it.status == "running" || it.status == "waiting" }
+    // 实时语音的记录和普通消息分开存：按开始时间插进消息流里
+    val rows = remember(visible, s.voiceChats, turnActive) { withVoiceChats(groupRows(visible, turnActive), s.voiceChats) }
     val listState = remember(s.id) { LazyListState() }
 
     // reverseLayout = true：索引 0 就是最底部最新消息，头部补全历史零跳动、零弹跳
@@ -801,7 +805,13 @@ private fun NavRow(title: String, value: String, onClick: () -> Unit) {
 private fun StepItem(vm: AppViewModel, chatId: String, hasWorkspace: Boolean, step: Step) {
     when {
         step.waiting != null -> WaitingCard(vm, hasWorkspace, step)
-        step.kind == "user" -> UserBubble(vm, step.text, remote = step.attachments, mentions = step.mentions)
+        step.kind == "user" -> UserBubble(
+            vm, step.text,
+            remote = step.attachments,
+            mentions = step.mentions,
+            time = step.time,
+            onRevert = { revertFiles -> vm.revertToStep(chatId, step.i, step.text, revertFiles) },
+        )
         step.kind == "assistant" -> AnswerBody(vm, step)
         step.kind == "error" -> ErrorCard(step.text)
         else -> ToolRow(step)
@@ -812,12 +822,16 @@ private fun StepItem(vm: AppViewModel, chatId: String, hasWorkspace: Boolean, st
 private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.agremote.StepAttachment> = emptyList(),
                        local: List<com.local.agremote.Attachment> = emptyList(),
                        mentions: List<com.local.agremote.Mention> = emptyList(),
+                       time: String = "",
                        queued: Boolean = false,
                        queuedImmediate: Boolean = false,
                        sendingNow: Boolean = false,
                        onSendNow: (() -> Unit)? = null,
                        onEditQueued: (() -> Unit)? = null,
-                       onDeleteQueued: (() -> Unit)? = null) {
+                       onDeleteQueued: (() -> Unit)? = null,
+                       onRevert: ((Boolean) -> Unit)? = null) {
+    var confirmRevert by remember { mutableStateOf(false) }
+    var revertFiles by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalAlignment = Alignment.End) {
         if (mentions.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1054,8 +1068,93 @@ private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.ag
                     }
                 }
             }
+        } else if (time.isNotBlank() || onRevert != null) {
+            Row(
+                Modifier.padding(top = 2.dp, end = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val t = relTime(time)
+                if (t.isNotBlank()) {
+                    Text(
+                        t,
+                        Modifier.padding(end = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                if (text.isNotBlank()) {
+                    IconButton(onClick = { vm.copy(text) }, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.ContentCopy, tr("复制"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
+                    }
+                }
+                if (onRevert != null) {
+                    IconButton(onClick = { revertFiles = true; confirmRevert = true }, modifier = Modifier.size(30.dp)) {
+                        Icon(Undo2Icon, tr("撤回"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            }
         }
     }
+    if (confirmRevert) {
+        AppAlertDialog(
+            onDismissRequest = { confirmRevert = false },
+            title = { Text(tr("撤回到此消息？")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("将撤回此消息及之后的回复，并把消息内容放回输入框。"))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { revertFiles = !revertFiles }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = revertFiles,
+                            onCheckedChange = { revertFiles = it },
+                        )
+                        Text(
+                            tr("还原文件更改"),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmRevert = false; onRevert?.invoke(revertFiles) }) { Text(tr("撤回")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRevert = false }) { Text(tr("取消")) }
+            },
+        )
+    }
+}
+
+private val Undo2Icon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Undo2",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(9f, 14f)
+            lineTo(4f, 9f)
+            lineTo(9f, 4f)
+            moveTo(4f, 9f)
+            horizontalLineTo(14.5f)
+            arcTo(5.5f, 5.5f, 0f, false, true, 14.5f, 20f)
+            horizontalLineTo(11f)
+        }
+    }.build()
 }
 
 /** 消息里的一个附件：图片和视频显示缩略图，其他显示文件卡片；点开预览。 */
@@ -1173,7 +1272,7 @@ private fun VoiceChatBlock(vm: AppViewModel, c: com.local.agremote.VoiceChatRec)
     }
 }
 
-private fun groupRows(steps: List<Step>): List<ChatRow> {
+private fun groupRows(steps: List<Step>, turnActive: Boolean = false): List<ChatRow> {
     val out = mutableListOf<ChatRow>()
     var seg = mutableListOf<Step>()
     var lastAnswerIdx = -1
@@ -1209,7 +1308,7 @@ private fun groupRows(steps: List<Step>): List<ChatRow> {
         }
     }
     flushProcess(null)
-    markTurnFinal()
+    if (!turnActive) markTurnFinal()
     return out
 }
 

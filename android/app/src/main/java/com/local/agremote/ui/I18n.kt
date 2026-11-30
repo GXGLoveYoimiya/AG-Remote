@@ -475,6 +475,12 @@ object I18n {
         "新建会话" to "新增會話",
         "文件选择器" to "檔案選擇器",
         "打开会话选择器" to "開啟會話選擇器",
+        "撤回" to "撤回",
+        "撤回到此消息？" to "撤回到此訊息？",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "將撤回此訊息及之後的回覆，並把訊息內容放回輸入框。",
+        "已撤回" to "已撤回",
+        "撤回失败：" to "撤回失敗：",
+        "还原文件更改" to "還原檔案變更",
     )
 
     private val zhHK by lazy { buildZhHk() }
@@ -848,6 +854,12 @@ object I18n {
         "新建会话" to "新しい会話",
         "文件选择器" to "ファイルピッカー",
         "打开会话选择器" to "会話ピッカーを開く",
+        "撤回" to "取り消す",
+        "撤回到此消息？" to "このメッセージまで戻しますか？",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "このメッセージと以降の返信を取り消し、内容を入力欄に戻します。",
+        "已撤回" to "取り消しました",
+        "撤回失败：" to "取り消しに失敗：",
+        "还原文件更改" to "ファイルの変更を元に戻す",
     )
 
     private val en by lazy { buildEn() }
@@ -1204,6 +1216,12 @@ object I18n {
         "新建会话" to "New Conversation",
         "文件选择器" to "File Picker",
         "打开会话选择器" to "Open Conversation Picker",
+        "撤回" to "Revert",
+        "撤回到此消息？" to "Revert to this message?",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "This removes this message and subsequent replies, and puts the message back into the input box.",
+        "已撤回" to "Reverted",
+        "撤回失败：" to "Revert failed: ",
+        "还原文件更改" to "Revert file changes",
     )
 
     private val ko by lazy { buildKo() }
@@ -1709,6 +1727,12 @@ object I18n {
         "新建会话" to "새 대화",
         "文件选择器" to "파일 선택기",
         "打开会话选择器" to "대화 선택기 열기",
+        "撤回" to "되돌리기",
+        "撤回到此消息？" to "이 메시지로 되돌리시겠습니까?",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "이 메시지와 이후 답변을 취소하고 내용을 입력창에 다시 넣습니다.",
+        "已撤回" to "되돌림",
+        "撤回失败：" to "되돌리기 실패: ",
+        "还原文件更改" to "파일 변경 사항 되돌리기",
     )
 
     private val es by lazy { buildEs() }
@@ -2225,6 +2249,12 @@ object I18n {
         "新建会话" to "Nueva conversación",
         "文件选择器" to "Selector de archivos",
         "打开会话选择器" to "Abrir selector de conversaciones",
+        "撤回" to "Revertir",
+        "撤回到此消息？" to "¿Revertir a este mensaje?",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "Elimina este mensaje y las respuestas posteriores, y devuelve el texto al cuadro de entrada.",
+        "已撤回" to "Revertido",
+        "撤回失败：" to "Error al revertir: ",
+        "还原文件更改" to "Revertir cambios de archivos",
     )
 
     private val fr by lazy { buildFr() }
@@ -2741,6 +2771,12 @@ object I18n {
         "新建会话" to "Nouvelle conversation",
         "文件选择器" to "Sélecteur de fichiers",
         "打开会话选择器" to "Ouvrir le sélecteur de conversations",
+        "撤回" to "Rétablir",
+        "撤回到此消息？" to "Revenir à ce message ?",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "Supprime ce message et les réponses suivantes, et replace le texte dans la zone de saisie.",
+        "已撤回" to "Rétabli",
+        "撤回失败：" to "Échec du rétablissement : ",
+        "还原文件更改" to "Rétablir les modifications de fichiers",
     )
 
     private val de by lazy { buildDe() }
@@ -3257,6 +3293,12 @@ object I18n {
         "新建会话" to "Neue Konversation",
         "文件选择器" to "Dateiauswahl",
         "打开会话选择器" to "Konversationsauswahl öffnen",
+        "撤回" to "Zurücksetzen",
+        "撤回到此消息？" to "Auf diese Nachricht zurücksetzen?",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "Entfernt diese Nachricht und nachfolgende Antworten und legt den Text wieder ins Eingabefeld.",
+        "已撤回" to "Zurückgesetzt",
+        "撤回失败：" to "Zurücksetzen fehlgeschlagen: ",
+        "还原文件更改" to "Dateiänderungen rückgängig machen",
     )
 
     private val ru by lazy { buildRu() }
@@ -3773,6 +3815,12 @@ object I18n {
         "新建会话" to "Новый диалог",
         "文件选择器" to "Выбор файла",
         "打开会话选择器" to "Открыть выбор диалога",
+        "撤回" to "Откатить",
+        "撤回到此消息？" to "Откатить к этому сообщению?",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "Удалит это сообщение и последующие ответы и вернёт текст в поле ввода.",
+        "已撤回" to "Откачено",
+        "撤回失败：" to "Ошибка отката: ",
+        "还原文件更改" to "Отменить изменения файлов",
     )
 
     private val pt by lazy { buildPt() }
@@ -4289,6 +4337,12 @@ object I18n {
         "新建会话" to "Nova conversa",
         "文件选择器" to "Seletor de arquivos",
         "打开会话选择器" to "Abrir seletor de conversas",
+        "撤回" to "Reverter",
+        "撤回到此消息？" to "Reverter para esta mensagem?",
+        "将撤回此消息及之后的回复，并把消息内容放回输入框。" to "Remove esta mensagem e as respostas seguintes e devolve o texto à caixa de entrada.",
+        "已撤回" to "Revertido",
+        "撤回失败：" to "Falha ao reverter: ",
+        "还原文件更改" to "Reverter alterações de arquivos",
     )
 
     private val tables by lazy { buildTables() }

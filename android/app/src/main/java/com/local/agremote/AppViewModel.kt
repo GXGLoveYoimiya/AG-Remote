@@ -1597,6 +1597,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun revertToStep(id: String, stepIndex: Int, originalText: String, revertFiles: Boolean = true) {
+        viewModelScope.launch {
+            runCatching { api.revert(id, stepIndex, revertFiles) }
+                .onSuccess {
+                    chatCache.remove(id)
+                    if (originalText.isNotBlank()) insertDraft(originalText)
+                    reloadChat(id, full = true)
+                    refreshList()
+                    _toast.tryEmit("已撤回")
+                }
+                .onFailure { _toast.tryEmit("撤回失败：" + err(it)) }
+        }
+    }
+
     // ---------- 对话管理（长按菜单） ----------
     private fun annotate(id: String, body: JSONObject, ok: String? = null) {
         viewModelScope.launch {

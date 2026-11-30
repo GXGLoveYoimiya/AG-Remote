@@ -473,6 +473,9 @@ class Api(private val prefs: Prefs) {
 
     suspend fun annotate(id: String, body: JSONObject) { post("/api/conversations/$id/annotate", body) }
     suspend fun delete(id: String) { post("/api/conversations/$id/delete", JSONObject()) }
+    suspend fun revert(id: String, stepIndex: Int, revertFiles: Boolean = true) {
+        post("/api/conversations/$id/revert", JSONObject().put("stepIndex", stepIndex).put("revertFiles", revertFiles))
+    }
 
     suspend fun models(): ModelsPayload {
         val o = call(req("/api/models").build())

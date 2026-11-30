@@ -2806,6 +2806,14 @@ async function dl(){
           return send(res, 200, { ok: true });
         }
         if (action === 'respond') { await respond(id, b); return send(res, 200, { ok: true }); }
+        if (action === 'revert') {
+          const stepIndex = Number(b.stepIndex);
+          if (!Number.isInteger(stepIndex) || stepIndex < 0) return send(res, 400, { error: '无效步骤号' });
+          const conversationOnly = b.revertFiles === false || b.conversationOnly === true;
+          await rpc('RevertToCascadeStep', { cascadeId: id, stepIndex, conversationOnly }, 30000);
+          push({ type: 'changed', ids: [id] });
+          return send(res, 200, { ok: true });
+        }
         if (action === 'feedback') {
           const ack = b.vote === 1 ? 'ACKNOWLEDGEMENT_TYPE_ACCEPT'
             : b.vote === -1 ? 'ACKNOWLEDGEMENT_TYPE_REJECT' : 'ACKNOWLEDGEMENT_TYPE_CLEARED';
