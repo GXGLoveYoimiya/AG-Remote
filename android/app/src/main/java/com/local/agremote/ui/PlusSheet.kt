@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
@@ -89,11 +90,14 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
     var skillsTr by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadExtras(); vm.loadCustomizations() }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface) {
+    AppBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        onBack = if (page != "main") ({ page = "main" }) else null,
+    ) { dismiss ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                IconButton(onClick = { if (page == "main") onClose() else page = "main" }, modifier = Modifier.align(Alignment.CenterStart)) {
+                IconButton(onClick = { if (page == "main") dismiss() else page = "main" }, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(if (page == "main") Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, "关闭")
                 }
                 Text(
@@ -349,6 +353,21 @@ fun MentionChip(vm: AppViewModel, name: String, logo: String, onRemove: (() -> U
             else Icon(Icons.Rounded.Extension, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
             Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Rounded.Close, "移除", Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun SlashChip(cmd: String, onRemove: (() -> Unit)? = null) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(50)) {
+        Row(Modifier.padding(start = 8.dp, end = if (onRemove == null) 12.dp else 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.Assignment, null, Modifier.size(18.dp), tint = iconInk())
+            Spacer(Modifier.width(6.dp))
+            Text(cmd, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Rounded.Close, "移除", Modifier.size(16.dp))
             }

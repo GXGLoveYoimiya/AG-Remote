@@ -155,11 +155,10 @@ fun OverviewSheet(
     val d = detail
     if (d == null) {
         // 和设置页同一套样式：底部面板 + 灰色小节标题 + 白色分组卡片
-        ModalBottomSheet(
+        AppBottomSheet(
             onDismissRequest = onClose,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surface,
-        ) {
+        ) { _ ->
             Column(
                 Modifier.fillMaxWidth().navigationBarsPadding().noSheetOverscroll().verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp).padding(bottom = 16.dp),
@@ -256,17 +255,17 @@ private fun OverviewDetailSheet(
         is OverviewDetail.TaskLog -> detail.item.title
     }
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
-    ) {
+        onBack = onBack,
+    ) { dismiss ->
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.84f).navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "关闭") }
+                IconButton(onClick = dismiss) { Icon(Icons.Rounded.Close, "关闭") }
             }
             when (detail) {
                 OverviewDetail.Review -> {

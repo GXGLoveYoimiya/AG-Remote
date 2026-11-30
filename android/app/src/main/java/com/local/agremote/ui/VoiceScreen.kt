@@ -304,14 +304,12 @@ private fun CircleButton(icon: ImageVector, label: String, size: Int, enabled: B
 }
 
 /** 底部面板的统一外框：左上角关闭、标题居中。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SheetFrame(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface) {
+    AppBottomSheet(onDismissRequest = onClose, containerColor = MaterialTheme.colorScheme.surface) { dismiss ->
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
             Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
+                IconButton(onClick = dismiss, modifier = Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
                 Text(title, Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
             content()

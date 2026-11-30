@@ -284,11 +284,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
     }
 
     if (pickLang) {
-        ModalBottomSheet(
+        AppBottomSheet(
             onDismissRequest = { pickLang = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+        ) { dismiss ->
             Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
                 Text(
                     tr("选择语言"),
@@ -314,7 +313,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { vm.updateLanguage(item.code); pickLang = false }
+                                .clickable { vm.updateLanguage(item.code); dismiss() }
                                 .padding(horizontal = 20.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -603,15 +602,17 @@ fun androidx.compose.foundation.lazy.LazyListScope.usageItems(vm: com.local.agre
 }
 
 /** 对话页点额度圈：从底部弹出的用量面板，高度随内容，上方留空（同语言选择）。 */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun UsageSheet(vm: com.local.agremote.AppViewModel, onClose: () -> Unit) {
     val account by vm.account.collectAsState()
     LaunchedEffect(Unit) { vm.loadAccount() }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) }) {
+    AppBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
+    ) { dismiss ->
         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            IconButton(onClick = onClose, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
+            IconButton(onClick = dismiss, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
             Text(tr("用量"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = { vm.loadAccount() }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Rounded.Refresh, tr("刷新")) }
         }

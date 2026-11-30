@@ -305,7 +305,7 @@ private fun PluginDetail(vm: AppViewModel, p: MarketItem, initialTranslate: Bool
     val baseDesc = vm.zh(p.description)
     val (desc, translating) = rememberGoogleTranslated(baseDesc, localTr)
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppBottomSheet(onDismissRequest = onClose) { _ ->
         Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Logo(vm, p.logo, 56.dp)
@@ -457,8 +457,10 @@ private fun InstalledTab(
 private fun McpDetail(vm: AppViewModel, name: String, onClose: () -> Unit) {
     val mcp by vm.mcp.collectAsState()
     val s = mcp?.find { it.name == name } ?: return
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface) {
+    AppBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { _ ->
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(s.name, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,

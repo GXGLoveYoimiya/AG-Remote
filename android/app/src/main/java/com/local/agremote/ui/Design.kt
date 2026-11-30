@@ -146,25 +146,35 @@ fun ListRow(
 @Composable
 fun UsageCard(name: String, usedFraction: Double, resetText: String, desc: String = "") {
     val pct = (usedFraction * 100).toInt().coerceIn(0, 100)
-    // Claude 用量样式：蓝色进度条 + 浅蓝底，接近用完变红
+    // Claude 用量样式：蓝色进度条 + 浅蓝底，接近用完变红，半透明底轨完整贯通不留断点
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val color = if (pct >= 90) androidx.compose.ui.graphics.Color(0xFFD13F3F) else androidx.compose.ui.graphics.Color(0xFF2E6FD9)
     val track = color.copy(alpha = if (dark) 0.28f else 0.22f)
-    Surface(color = sheetCardColor(), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp)) {
+    Surface(color = sheetCardColor(), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp))
-                Text(tr("已使用 {0}%", pct), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(tr("已使用 {0}%", pct), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(14.dp))
-            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth().height(9.dp),
-                color = color, trackColor = track, strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(7.dp)) {
+                val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(color = track, cornerRadius = r)
+                if (pct > 0) {
+                    val fillW = (size.width * (pct / 100f)).coerceAtLeast(size.height).coerceAtMost(size.width)
+                    drawRoundRect(
+                        color = color,
+                        size = androidx.compose.ui.geometry.Size(fillW, size.height),
+                        cornerRadius = r,
+                    )
+                }
+            }
             if (resetText.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Text(resetText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Text(resetText, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (desc.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -319,4 +329,43 @@ fun AppSlider(
                 drawStopIndicator = null, thumbTrackGapSize = 0.dp)
         },
     )
+}
+
+/**
+ * 统一底部弹窗：关闭 Material3 在 Android 14+ 上的预测性返回横向挤压缩放动画，
+ * 无论按系统返回、点空白处还是点关闭按钮，一律直接垂直向下收起。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
+    dragHandle: (@Composable () -> Unit)? = { androidx.compose.material3.BottomSheetDefaults.DragHandle() },
+    contentWindowInsets: @Composable () -> androidx.compose.foundation.layout.WindowInsets = { androidx.compose.material3.BottomSheetDefaults.windowInsets },
+    onBack: (() -> Unit)? = null,
+    content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
+) {
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val dismiss: () -> Unit = {
+        scope.launch {
+            runCatching { sheetState.hide() }
+            onDismissRequest()
+        }
+    }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = sheetState,
+        containerColor = containerColor,
+        dragHandle = dragHandle,
+        contentWindowInsets = contentWindowInsets,
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+    ) {
+        androidx.activity.compose.BackHandler {
+            if (onBack != null) onBack() else dismiss()
+        }
+        content(dismiss)
+    }
 }

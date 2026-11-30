@@ -570,13 +570,15 @@ internal fun ModelSheet(
         pick(target.model)
     }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = page == "main"),
-        containerColor = MaterialTheme.colorScheme.surface, dragHandle = null) {
-        BackHandler(enabled = page != "main") { goBack() }
+    AppBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = null,
+        onBack = if (page != "main") ({ goBack() }) else null,
+    ) { dismiss ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp)) {
-                IconButton(onClick = { if (page == "main") onClose() else goBack() }, modifier = Modifier.align(Alignment.CenterStart)) {
+                IconButton(onClick = { if (page == "main") dismiss() else goBack() }, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(if (page == "main") Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, "关闭")
                 }
                 Text(
@@ -1400,7 +1402,7 @@ private fun StepStatusIcon(status: String) {
     }
 }
 
-private fun shortPath(s: String): String {
+internal fun shortPath(s: String): String {
     if (s.contains('\n')) return s.lineSequence().first()
     val parts = s.split('/', '\\').filter { it.isNotEmpty() }
     return if ((s.contains('/') || s.contains('\\')) && parts.size > 3 && !s.contains(' ')) "…/" + parts.takeLast(3).joinToString("/") else s
@@ -1715,16 +1717,17 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.startVoice()
         else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
+    val slashChips by vm.slashChips.collectAsState()
     val voiceActive = recording || finalizing
-    val expanded = imeVisible || sending || working || text.isNotEmpty() || voiceActive || atts.isNotEmpty() || mentions.isNotEmpty()
+    val expanded = imeVisible || sending || working || text.isNotEmpty() || voiceActive || atts.isNotEmpty() || mentions.isNotEmpty() || slashChips.isNotEmpty()
     var prevIme by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible) {
-        if (prevIme && !imeVisible && focused && text.isEmpty() && !voiceActive && atts.isEmpty() && mentions.isEmpty()) {
+        if (prevIme && !imeVisible && focused && text.isEmpty() && !voiceActive && atts.isEmpty() && mentions.isEmpty() && slashChips.isEmpty()) {
             focusManager.clearFocus()
         }
         prevIme = imeVisible
     }
-    val hasContent = text.isNotBlank() || atts.isNotEmpty()
+    val hasContent = text.isNotBlank() || atts.isNotEmpty() || slashChips.isNotEmpty()
     val canStop = id != null && working && !hasContent
     // 实时语音入口（电脑上 Antigravity 2.35+ 才有）：输入框为空时，在听写麦克风旁边
     val voiceCfg by vm.voiceCfg.collectAsState()
@@ -1774,6 +1777,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             val desc: String,
             val insert: String,
             val connector: com.local.agremote.Connector? = null,
+            val slashCmd: String? = null,
         )
         when (triggerChar) {
             '/' -> buildList {
@@ -1783,14 +1787,14 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         s.desc.lowercase().contains(triggerQuery) ||
                         s.keywords.lowercase().contains(triggerQuery)
                 }.forEach { s ->
-                    add(HintItem("slash_${s.cmd}", s.cmd, s.desc, "${s.cmd} "))
+                    add(HintItem("slash_${s.cmd}", s.cmd, s.desc, "${s.cmd} ", slashCmd = s.cmd))
                 }
                 val existing = SLASH_COMMANDS.map { it.cmd.lowercase() }.toSet()
                 skills.filter { sk ->
                     "/${sk.name.lowercase()}" !in existing &&
                         (triggerQuery.isBlank() || sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery))
                 }.forEach { sk ->
-                    add(HintItem("skill_${sk.name}", "/${sk.name}", sk.description, "/${sk.name} "))
+                    add(HintItem("skill_${sk.name}", "/${sk.name}", sk.description, "/${sk.name} ", slashCmd = "/${sk.name}"))
                 }
             }
             '@' -> buildList {
@@ -1832,12 +1836,31 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                             Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    val insertText = hint.insert
-                                    textState.edit {
-                                        replace(tokenStart, cursorPos, insertText)
-                                        selection = androidx.compose.ui.text.TextRange(tokenStart + insertText.length)
+                                    val c = hint.connector
+                                    val sc = hint.slashCmd
+                                    when {
+                                        c != null -> {
+                                            textState.edit {
+                                                replace(tokenStart, cursorPos, "")
+                                                selection = androidx.compose.ui.text.TextRange(tokenStart)
+                                            }
+                                            vm.addMention(c)
+                                        }
+                                        sc != null -> {
+                                            textState.edit {
+                                                replace(tokenStart, cursorPos, "")
+                                                selection = androidx.compose.ui.text.TextRange(tokenStart)
+                                            }
+                                            vm.addSlashChip(sc)
+                                        }
+                                        else -> {
+                                            val insertText = hint.insert
+                                            textState.edit {
+                                                replace(tokenStart, cursorPos, insertText)
+                                                selection = androidx.compose.ui.text.TextRange(tokenStart + insertText.length)
+                                            }
+                                        }
                                     }
-                                    hint.connector?.let { vm.addMention(it) }
                                 }
                                 .padding(horizontal = 20.dp, vertical = 10.dp),
                         ) {
@@ -1971,9 +1994,10 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         Icon(Icons.Rounded.Add, "添加到会话")
                     }
                 }
-                if (mentions.isNotEmpty() && !voiceActive) {
+                if ((mentions.isNotEmpty() || slashChips.isNotEmpty()) && !voiceActive) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, end = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        slashChips.forEach { cmd -> SlashChip(cmd) { vm.removeSlashChip(cmd) } }
                         mentions.forEach { c -> MentionChip(vm, c.name, c.logo) { vm.removeMention(c) } }
                     }
                 }
@@ -1990,7 +2014,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                 val imePx = WindowInsets.ime.getBottom(density)
                 var peakIme by remember { mutableIntStateOf(0) }
                 if (imePx > peakIme) peakIme = imePx
-                val stayExpanded = sending || working || text.isNotEmpty() || voiceActive || atts.isNotEmpty() || mentions.isNotEmpty()
+                val stayExpanded = sending || working || text.isNotEmpty() || voiceActive || atts.isNotEmpty() || mentions.isNotEmpty() || slashChips.isNotEmpty()
                 val imeFrac = if (peakIme > 0) (imePx.toFloat() / peakIme).coerceIn(0f, 1f) else if (imeVisible) 1f else 0f
                 val stayProgress by animateFloatAsState(
                     targetValue = if (stayExpanded) 1f else 0f,

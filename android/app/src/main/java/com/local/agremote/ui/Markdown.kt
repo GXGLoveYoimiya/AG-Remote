@@ -228,14 +228,13 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
     }
     if (expanded) {
         var menu by remember { mutableStateOf(false) }
-        androidx.compose.material3.ModalBottomSheet(
+        AppBottomSheet(
             onDismissRequest = { expanded = false },
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = bodyBg,
             contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
-        ) {
+        ) { dismiss ->
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                IconButton(onClick = { expanded = false }, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
+                IconButton(onClick = dismiss, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
                 Text(label, Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
                 Row(Modifier.align(Alignment.CenterEnd)) {
                     IconButton(onClick = { copyCode() }) {

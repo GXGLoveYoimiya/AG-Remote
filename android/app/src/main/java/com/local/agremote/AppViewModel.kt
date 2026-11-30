@@ -511,6 +511,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun removeMention(c: Connector) { _mentions.value = _mentions.value.filterNot { it.key == c.key && it.kind == c.kind } }
 
+    /** 输入框上方的斜杠命令胶囊（与连接器胶囊同排显示，发送时自动拼在正文前）。 */
+    private val _slashChips = MutableStateFlow<List<String>>(emptyList())
+    val slashChips = _slashChips.asStateFlow()
+    fun addSlashChip(cmd: String) {
+        val c = cmd.trim()
+        if (c.isNotBlank() && c !in _slashChips.value) _slashChips.value = _slashChips.value + c
+    }
+    fun removeSlashChip(cmd: String) { _slashChips.value = _slashChips.value.filterNot { it == cmd } }
+
     /** 读取相机/相册/文件选出的内容（在 ViewModel 里做，菜单关了也不会中断）。 */
     fun addFromUris(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
@@ -1368,16 +1377,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _attachments.value = emptyList()
         val ms = _mentions.value
         _mentions.value = emptyList()
+        val scs = _slashChips.value
+        _slashChips.value = emptyList()
+        val fullText = if (scs.isEmpty()) text else (scs.joinToString(" ") + if (text.isNotBlank()) " $text" else "")
         val shownMs = ms.map { Mention(it.name, it.logo) }
         // 先把消息显示出来，下面接“正在运行”
-        val shown = text
+        val shown = fullText
         _chat.value = cur.copy(pending = shown, pendingFiles = files, pendingMentions = shownMs,
             pendingBase = cur.steps.count { it.kind == "user" } + cur.queued.size)
         onDone(true)
         viewModelScope.launch {
             if (id == null) {
                 val proj = newChatProject
-                runCatching { api.newConversation(text, model, files, projectId = proj, mentions = ms) }
+                runCatching { api.newConversation(fullText, model, files, projectId = proj, mentions = ms) }
                     .onSuccess { newId ->
                         refreshList()
                         newChatProject = ""
@@ -1386,13 +1398,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         userPicked = true
                         reloadChat(newId, full = true)
                     }
-                    .onFailure { _toast.tryEmit("新建失败：" + err(it)); _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms }
+                    .onFailure { _toast.tryEmit("新建失败：" + err(it)); _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs }
             } else {
-                runCatching { api.send(id, text, model, files, ms) }
+                runCatching { api.send(id, fullText, model, files, ms) }
                     .onSuccess { reloadChat(id, full = false) }
                     .onFailure {
                         _toast.tryEmit("发送失败：" + err(it))
-                        if (_chat.value.id == id) { _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms }
+                        if (_chat.value.id == id) { _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs }
                     }
             }
         }
