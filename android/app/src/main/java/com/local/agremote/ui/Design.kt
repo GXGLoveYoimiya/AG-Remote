@@ -1,5 +1,7 @@
 package com.local.agremote.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.navigationBarsPadding
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.shadow
@@ -144,17 +146,28 @@ fun ListRow(
 @Composable
 fun UsageCard(name: String, usedFraction: Double, resetText: String, desc: String = "") {
     val pct = (usedFraction * 100).toInt().coerceIn(0, 100)
-    val color = if (pct >= 90) MaterialTheme.colorScheme.error else accent()
-    CardBox {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text(tr("已使用 {0}%", pct), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Claude 用量样式：蓝色进度条 + 浅蓝底，接近用完变红
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val color = if (pct >= 90) androidx.compose.ui.graphics.Color(0xFFD13F3F) else androidx.compose.ui.graphics.Color(0xFF2E6FD9)
+    val track = color.copy(alpha = if (dark) 0.28f else 0.22f)
+    Surface(color = sheetCardColor(), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp))
+                Text(tr("已使用 {0}%", pct), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(14.dp))
+            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth().height(9.dp),
+                color = color, trackColor = track, strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
+            if (resetText.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(resetText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (desc.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        Spacer(Modifier.height(4.dp))
-        LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp),
-            color = color, trackColor = color.copy(alpha = 0.18f), strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
-        if (resetText.isNotBlank()) Text(resetText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (desc.isNotBlank()) Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

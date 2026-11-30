@@ -37,6 +37,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -151,127 +158,114 @@ fun Markdown(text: String, modifier: Modifier = Modifier, sizeSp: Float = 15.5f,
 }
 
 @Composable
+private fun codeColors(): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    // Claude 样式：顶栏 F0EFEB、正文 F3F4EF（深色模式用对应的深灰）
+    return if (dark) androidx.compose.ui.graphics.Color(0xFF2B2A27) to androidx.compose.ui.graphics.Color(0xFF232320)
+    else androidx.compose.ui.graphics.Color(0xFFF0EFEB) to androidx.compose.ui.graphics.Color(0xFFF3F4EF)
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
 private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)? = null) {
     val ctx = LocalContext.current
     var copied by remember(code) { mutableStateOf(false) }
     val isMd = remember(lang) { lang.equals("markdown", true) || lang.equals("md", true) }
     var showSource by remember(code, isMd) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1500)
-            copied = false
-        }
-    }
+    var expanded by remember { mutableStateOf(false) }
+    val (headBg, bodyBg) = codeColors()
+    val label = lang.ifBlank { tr("代码") }
+    LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     fun copyCode() {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("code", code))
         copied = true
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, I18n.t("已复制"), Toast.LENGTH_SHORT).show()
     }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    val lines = remember(code) { code.trimEnd('\n').split('\n') }
+    val codeStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontFamily = if (lang.isBlank()) FontFamily.Default else FontFamily.Monospace,
+        fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface,
+    )
+    val iconTint = MaterialTheme.colorScheme.onSurface
+    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().background(headBg).padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    lang.ifBlank { tr("代码") },
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (isMd) {
                     Text(
                         if (showSource) tr("预览") else tr("源码"),
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showSource = !showSource }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { showSource = !showSource }.padding(horizontal = 8.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { copyCode() }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                        tr("复制"),
-                        Modifier.size(15.dp),
-                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (copied) tr("已复制") else tr("复制"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (copied) accentText(MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                IconButton(onClick = { copyCode() }, modifier = Modifier.size(40.dp)) {
+                    Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, tr("复制"), Modifier.size(19.dp),
+                        tint = if (copied) MaterialTheme.colorScheme.primary else iconTint)
+                }
+                IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.OpenInFull, tr("全屏"), Modifier.size(18.dp), tint = iconTint)
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             if (isMd && !showSource) {
-                MarkwonText(
-                    code,
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
-                    sizeSp = 14.5f,
-                    onLink = onLink,
-                )
+                MarkwonText(code, Modifier.fillMaxWidth().padding(16.dp), sizeSp = 14.5f, onLink = onLink)
             } else {
-                val lines = remember(code) { code.split('\n') }
-                Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
-                    SelectionContainer {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val codeStyle = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            lines.forEach { line ->
-                                Text(
-                                    line.ifEmpty { " " },
-                                    softWrap = true,
-                                    style = codeStyle,
-                                )
-                            }
+                SelectionContainer {
+                    Column(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        lines.forEach { Text(it.ifEmpty { " " }, softWrap = false, style = codeStyle) }
+                    }
+                }
+            }
+        }
+    }
+    if (expanded) {
+        var menu by remember { mutableStateOf(false) }
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { expanded = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = bodyBg,
+        ) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                IconButton(onClick = { expanded = false }, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
+                Text(label, Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+                Row(Modifier.align(Alignment.CenterEnd)) {
+                    IconButton(onClick = { copyCode() }) {
+                        Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, tr("复制"), tint = if (copied) MaterialTheme.colorScheme.primary else iconTint)
+                    }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, tr("更多")) }
+                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(tr("分享")) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
+                                menu = false
+                                val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, code) }
+                                runCatching { ctx.startActivity(Intent.createChooser(send, I18n.t("分享")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            })
                         }
                     }
                 }
             }
-            // 左下角：与对话回复底部同款的复制和分享图标按钮
-            Row(
-                Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { copyCode() }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                        tr("复制"),
-                        Modifier.size(18.dp),
-                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, code)
-                        }
-                        val chooser = Intent.createChooser(send, I18n.t("分享"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { ctx.startActivity(chooser) }
-                    },
-                    modifier = Modifier.size(36.dp),
+            val numW = (lines.size.toString().length * 10 + 6).dp
+            SelectionContainer {
+                Column(
+                    Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
+                        .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Rounded.Share, tr("分享"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                    lines.forEachIndexed { i, line ->
+                        Row {
+                            androidx.compose.foundation.text.selection.DisableSelection {
+                                Text("${i + 1}", Modifier.width(numW), style = codeStyle.copy(color = MaterialTheme.colorScheme.outline), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Text(line.ifEmpty { " " }, softWrap = false, style = codeStyle)
+                        }
+                    }
                 }
             }
         }
