@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardCommandKey
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Computer
@@ -84,7 +85,7 @@ import com.local.agremote.Conversation
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Unit, onCommandPalette: () -> Unit) {
+fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Unit) {
     val list by vm.list.collectAsState()
     val link by vm.link.collectAsState()
     val chat by vm.chat.collectAsState()
@@ -99,11 +100,11 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
     androidx.compose.runtime.LaunchedEffect(link) { if (avatar == null && link == com.local.agremote.Link.Online) vm.loadAvatar() }
 
     ModalDrawerSheet(Modifier.fillMaxHeight().width(316.dp), drawerContainerColor = MaterialTheme.colorScheme.surface) {
-        // 顶部：标题 + 命令面板；下面一行是连接状态和当前电脑
+        // 顶部：标题 + 搜索；下面一行是连接状态和当前电脑
         Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Antigravity", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = { onClose(); onCommandPalette() }) { Icon(Icons.Rounded.KeyboardCommandKey, tr("命令面板")) }
+                IconButton(onClick = { onOpen("recents") }) { Icon(Icons.Rounded.Search, tr("搜索")) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // 左边是当前电脑，右边紧跟连接状态（绿点）
@@ -276,6 +277,7 @@ fun ConvActionMenus(
     expanded: Boolean,
     onDismiss: () -> Unit,
     showNewChat: Boolean = false,
+    onCommandPalette: (() -> Unit)? = null,
     onOverview: (() -> Unit)? = null,
 ) {
     var copyMenu by remember(c.id) { mutableStateOf(false) }
@@ -288,6 +290,8 @@ fun ConvActionMenus(
         if (showNewChat) {
             DropdownMenuItem(text = { Text(tr("新建对话")) }, leadingIcon = { Icon(Icons.Rounded.EditNote, null) },
                 onClick = { onDismiss(); vm.newChat() })
+            if (onCommandPalette != null) DropdownMenuItem(text = { Text(tr("命令面板")) }, leadingIcon = { Icon(Icons.Rounded.KeyboardCommandKey, null) },
+                onClick = { onDismiss(); onCommandPalette() })
             if (onOverview != null) DropdownMenuItem(text = { Text(tr("概览")) }, leadingIcon = { Icon(Icons.Rounded.SpaceDashboard, null) },
                 onClick = { onDismiss(); onOverview() })
             HorizontalDivider()

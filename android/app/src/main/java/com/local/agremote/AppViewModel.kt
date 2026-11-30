@@ -980,6 +980,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun loadAllConversations() {
+        if (!_listHasMore.value && _list.value.isNotEmpty()) return
+        viewModelScope.launch {
+            runCatching { api.conversationsPage(0) }
+                .onSuccess { page ->
+                    listLimit = maxOf(listLimit, page.items.size)
+                    applyConvList(page.items)
+                    _listHasMore.value = false
+                }
+        }
+    }
+
     // ---------- 模型 / 账户 ----------
     @Volatile private var modelsLoading = false
 

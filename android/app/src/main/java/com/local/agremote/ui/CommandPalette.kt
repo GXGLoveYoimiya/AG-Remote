@@ -81,9 +81,9 @@ import com.local.agremote.AppViewModel
 import com.local.agremote.Conversation
 import kotlinx.coroutines.delay
 
-private data class SlashDef(val cmd: String, val desc: String, val keywords: String)
+internal data class SlashDef(val cmd: String, val desc: String, val keywords: String)
 
-private val SLASH_COMMANDS = listOf(
+internal val SLASH_COMMANDS = listOf(
     SlashDef("/plan", "制定分步执行计划再动手", "plan 计划 规划 步骤"),
     SlashDef("/boost", "深度思考、多维方案与严格验证", "boost 深度 思考 复杂 加强"),
     SlashDef("/goal", "持续自动执行直到目标完全达成", "goal 目标 长时间 持续"),

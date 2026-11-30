@@ -196,6 +196,7 @@ fun ChatScreen(
     onMenu: () -> Unit,
     showOverview: Boolean = false,
     onShowOverview: (Boolean) -> Unit = {},
+    onCommandPalette: () -> Unit = {},
     onOpenCustomizations: () -> Unit = {},
     onOpenUsage: () -> Unit = {},
 ) {
@@ -284,6 +285,7 @@ fun ChatScreen(
                                     Icon(Icons.Rounded.MoreVert, "更多操作")
                                 }
                                 ConvActionMenus(vm, curConv, expanded = moreMenu, onDismiss = { moreMenu = false }, showNewChat = true,
+                                    onCommandPalette = { focusManager.clearFocus(); onCommandPalette() },
                                     onOverview = { focusManager.clearFocus(); onShowOverview(true) })
                             }
                         } else {
@@ -615,7 +617,10 @@ internal fun ModelSheet(
                                                 (effPlanner?.family?.replace(Regex("^(Gemini\\s+[\\d.]+|Gemini|Claude)\\s+", RegexOption.IGNORE_CASE), "")
                                                     ?: cur.level)
                                             } else ""
-                                            ComboRow(fam, levels.first().tag, shortPlanner, curIsOrch) { page = "orchestrator" }
+                                            ComboRow(fam, levels.first().tag, shortPlanner, curIsOrch) {
+                                                if (!curIsOrch) onPick(levels.first().model)
+                                                page = "orchestrator"
+                                            }
                                         } else {
                                             OptionRow(fam, levels.first().desc, levels.first().tag, fam == cur?.family) { pickFamily(levels) }
                                         }
@@ -1742,7 +1747,122 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val curStartVoice by rememberUpdatedState(::startVoice)
     val curStopKeep by rememberUpdatedState(::stopKeep)
 
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)) {
+    val skills by vm.skills.collectAsState()
+    val connectors by vm.connectors.collectAsState()
+    val projects by vm.projects.collectAsState()
+    val cursorPos = textState.selection.end.coerceIn(0, text.length)
+    val beforeCursor = text.substring(0, cursorPos)
+    val tokenStart = beforeCursor.lastIndexOfAny(charArrayOf(' ', '\n', '\t')) + 1
+    val activeToken = beforeCursor.substring(tokenStart)
+    val triggerChar = when {
+        voiceActive || !focused -> null
+        activeToken.startsWith("/") -> '/'
+        activeToken.startsWith("@") || activeToken.startsWith("＠") -> '@'
+        else -> null
+    }
+    val triggerQuery = if (triggerChar != null) activeToken.drop(1).lowercase() else ""
+    LaunchedEffect(triggerChar) {
+        if (triggerChar != null) {
+            vm.loadExtras()
+            if (triggerChar == '@' && connectors == null) vm.loadConnectors()
+        }
+    }
+    val hints = remember(triggerChar, triggerQuery, skills, connectors, projects) {
+        data class HintItem(
+            val key: String,
+            val label: String,
+            val desc: String,
+            val insert: String,
+            val connector: com.local.agremote.Connector? = null,
+        )
+        when (triggerChar) {
+            '/' -> buildList {
+                SLASH_COMMANDS.filter { s ->
+                    triggerQuery.isBlank() ||
+                        s.cmd.lowercase().contains(triggerQuery) ||
+                        s.desc.lowercase().contains(triggerQuery) ||
+                        s.keywords.lowercase().contains(triggerQuery)
+                }.forEach { s ->
+                    add(HintItem("slash_${s.cmd}", s.cmd, s.desc, "${s.cmd} "))
+                }
+                val existing = SLASH_COMMANDS.map { it.cmd.lowercase() }.toSet()
+                skills.filter { sk ->
+                    "/${sk.name.lowercase()}" !in existing &&
+                        (triggerQuery.isBlank() || sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery))
+                }.forEach { sk ->
+                    add(HintItem("skill_${sk.name}", "/${sk.name}", sk.description, "/${sk.name} "))
+                }
+            }
+            '@' -> buildList {
+                connectors.orEmpty().filter { it.enabled }.filter { c ->
+                    triggerQuery.isBlank() ||
+                        c.name.lowercase().contains(triggerQuery) ||
+                        c.description.lowercase().contains(triggerQuery) ||
+                        c.account.lowercase().contains(triggerQuery)
+                }.forEach { c ->
+                    add(HintItem("conn_${c.kind}_${c.key}", "@${c.name}", c.description.ifBlank { c.account }, "@${c.name} ", connector = c))
+                }
+                skills.filter { sk ->
+                    triggerQuery.isBlank() || sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery)
+                }.forEach { sk ->
+                    add(HintItem("askill_${sk.name}", "@${sk.name}", sk.description, "@${sk.name} "))
+                }
+                projects.filter { !it.sidecar }.filter { p ->
+                    triggerQuery.isBlank() || p.name.lowercase().contains(triggerQuery)
+                }.forEach { p ->
+                    add(HintItem("proj_${p.id}", "@${p.name}", p.folders.firstOrNull().orEmpty(), "@${p.name} "))
+                }
+            }
+            else -> emptyList()
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)) {
+        AnimatedVisibility(visible = triggerChar != null && hints.isNotEmpty()) {
+            Surface(
+                color = sheetCardColor(),
+                shape = RoundedCornerShape(24.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(max = 260.dp),
+            ) {
+                LazyColumn(contentPadding = PaddingValues(vertical = 6.dp)) {
+                    items(hints, key = { it.key }) { hint ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val insertText = hint.insert
+                                    textState.edit {
+                                        replace(tokenStart, cursorPos, insertText)
+                                        selection = androidx.compose.ui.text.TextRange(tokenStart + insertText.length)
+                                    }
+                                    hint.connector?.let { vm.addMention(it) }
+                                }
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                hint.label,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = accentText(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (hint.desc.isNotBlank()) {
+                                Text(
+                                    hint.desc,
+                                    Modifier.padding(top = 2.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // 输入框：卡片底色 + 细边框 + 柔和阴影（各主题风格统一，只有颜色跟随主题）
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLowest,

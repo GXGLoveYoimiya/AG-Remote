@@ -136,7 +136,6 @@ private fun Root(vm: AppViewModel) {
                     vm,
                     onClose = { scope.launch { drawer.close() } },
                     onOpen = { screen = it },
-                    onCommandPalette = { showPalette = true },
                 )
             },
         ) {
@@ -145,6 +144,7 @@ private fun Root(vm: AppViewModel) {
                 onMenu = { scope.launch { drawer.open() } },
                 showOverview = showOverview,
                 onShowOverview = { showOverview = it },
+                onCommandPalette = { showPalette = true },
                 onOpenCustomizations = { screen = "customizations" },
                 onOpenUsage = { usageSheet = true },
             )
@@ -173,6 +173,7 @@ private fun Root(vm: AppViewModel) {
             if (s != null) {
                 Surface(androidx.compose.ui.Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                     when (s) {
+                        "recents" -> com.local.agremote.ui.RecentsScreen(vm, onBack = { screen = "chat" }, onOpenChat = { screen = "chat" })
                         "settings" -> SettingsScreen(vm, onBack = { screen = "chat" })
                         "usage" -> SettingsScreen(vm, onBack = { screen = "chat" }, startPage = "usage")
                         "automations" -> com.local.agremote.ui.AutomationsScreen(vm, onBack = { screen = "chat" })
