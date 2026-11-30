@@ -165,10 +165,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -242,9 +245,22 @@ fun ChatScreen(
     // 正在干活：电脑说在运行、刚发出的消息还没回音、或者最后一条还是我的消息
     val working = running || s.pending != null || (visible.lastOrNull()?.kind == "user" && s.conv?.status != "idle")
     val turnActive = working || visible.any { it.status == "running" || it.status == "waiting" }
+    val lastUserIdx = remember(visible) { visible.indexOfLast { it.kind == "user" } }
+    val currentTurnSteps = remember(visible, lastUserIdx) { if (lastUserIdx >= 0) visible.drop(lastUserIdx + 1) else visible }
+    val activePlan = remember(currentTurnSteps) { currentTurnSteps.lastOrNull { it.kind == "plan" }?.plan.orEmpty() }
+    val activeFocus = remember(currentTurnSteps) { currentTurnSteps.lastOrNull { it.kind == "focus" }?.text.orEmpty() }
     // 实时语音的记录和普通消息分开存：按开始时间插进消息流里
     val rows = remember(visible, s.voiceChats, turnActive) { withVoiceChats(groupRows(visible, turnActive), s.voiceChats) }
     val listState = remember(s.id) { LazyListState() }
+
+    // 有后台任务运行中时主动轻量轮询（即便主对话已是 idle），确保任务完成与新消息实时刷新
+    LaunchedEffect(s.id, s.bgTasks.isNotEmpty()) {
+        val cid = s.id ?: return@LaunchedEffect
+        while (s.bgTasks.isNotEmpty()) {
+            kotlinx.coroutines.delay(3000)
+            if (com.local.agremote.AppState.foreground) vm.reloadChat(cid, full = false)
+        }
+    }
 
     // reverseLayout = true：索引 0 就是最底部最新消息，头部补全历史零跳动、零弹跳
     val atBottom by remember(listState) { derivedStateOf { !listState.canScrollBackward } }
@@ -364,7 +380,16 @@ fun ChatScreen(
                         val chatId = s.id ?: ""
                         val hasWorkspace = !s.conv?.workspace.isNullOrBlank()
                         item(key = "bottom") { Spacer(Modifier.size(4.dp)) }
-                        if (working) item(key = "working") { WorkingRow(s.conv?.status == "canceling") }
+                        if (working) item(key = "working") {
+                            val lastIsRunningProcess = rows.lastOrNull()?.let { it is ChatRow.Process && it.answer == null } == true
+                            WorkingRow(s.conv?.status == "canceling", if (lastIsRunningProcess) "" else activeFocus)
+                        }
+                        if (s.bgTasks.isNotEmpty()) item(key = "bg_tasks") {
+                            RunningTasksCard(s.bgTasks) { focusManager.clearFocus(); onShowOverview(true) }
+                        }
+                        if ((turnActive || s.bgTasks.isNotEmpty()) && activePlan.isNotEmpty()) item(key = "plan_card") {
+                            PlanChecklistCard(activePlan)
+                        }
                         s.pending?.let { p -> item(key = "pending") { UserBubble(vm, p, local = s.pendingFiles, mentions = s.pendingMentions) } }
                         items(queuedRev, key = { "q_" + it.id }) { q ->
                             val busyNow = q.id in sendingQueuedIds
@@ -382,7 +407,14 @@ fun ChatScreen(
                             when (r) {
                                 is ChatRow.Single -> StepItem(vm, chatId, hasWorkspace, r.step)
                                 is ChatRow.Process -> ProcessBlock(vm, chatId, r, listState)
-                                is ChatRow.Answer -> AnswerBody(vm, r.step, copy = r.isFinal)
+                                is ChatRow.Answer -> AnswerBody(
+                                    vm,
+                                    r.step,
+                                    copy = r.isFinal,
+                                    fileSummary = r.fileSummary,
+                                    onReviewFiles = { focusManager.clearFocus(); onShowOverview(true) },
+                                )
+                                is ChatRow.FileSummary -> FilesChangedCard(r) { focusManager.clearFocus(); onShowOverview(true) }
                                 is ChatRow.Voice -> VoiceChatBlock(vm, r.chat)
                             }
                         }
@@ -448,11 +480,122 @@ private fun greeting(name: String?): String {
 }
 
 @Composable
-private fun WorkingRow(canceling: Boolean) {
+private fun WorkingRow(canceling: Boolean, focus: String = "") {
     Row(Modifier.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         ThinkingSpark(accent(), Modifier.size(22.dp))
         Spacer(Modifier.width(10.dp))
-        ShimmerText(if (canceling) tr("正在停止…") else tr("正在运行…"))
+        ShimmerText(when {
+            canceling -> tr("正在停止…")
+            focus.isNotBlank() -> focus
+            else -> tr("正在运行…")
+        })
+    }
+}
+
+@Composable
+private fun RunningTasksCard(tasks: List<com.local.agremote.BackgroundTaskItem>, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = accent())
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                val first = tasks.first()
+                Text(
+                    if (tasks.size == 1) first.title else "${tr("后台任务运行中")} (${tasks.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sub = if (tasks.size == 1) first.progress.ifBlank { first.command } else first.title
+                if (sub.isNotBlank()) {
+                    Text(
+                        sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+        }
+    }
+}
+
+@Composable
+private fun PlanChecklistCard(steps: List<com.local.agremote.PlanStep>) {
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    val doneCount = steps.count { it.status == "done" }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    tr("执行计划"),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    tr("{0}/{1} 步骤").replace("{0}", "$doneCount").replace("{1}", "${steps.size}"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    null,
+                    Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.outline,
+                )
+            }
+            if (expanded) {
+                Column(
+                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    steps.forEach { st ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            when (st.status) {
+                                "done" -> Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = iconInk())
+                                "in_progress" -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.8.dp, color = accent())
+                                "failed" -> Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.error)
+                                else -> {
+                                    val c = MaterialTheme.colorScheme.outlineVariant
+                                    Canvas(Modifier.size(15.dp)) {
+                                        drawCircle(color = c, radius = size.minDimension * 0.38f, style = Stroke(width = 1.5.dp.toPx()))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                st.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (st.status == "done" || st.status == "skipped") MaterialTheme.colorScheme.outline
+                                else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1214,19 +1357,36 @@ private fun FileCard(name: String, onClick: () -> Unit) {
     }
 }
 
-/** 一段连续的 agent 活动：思考、工具调用、中间回复收进“思考过程”，最后的回答单独显示。 */
+data class TurnFileChange(val path: String, val name: String, val additions: Int, val deletions: Int)
+
+/** 一段连续的 agent 活动：思考、工具调用、中间回复收进活动折叠块，最后的回答与改动汇总单独显示。 */
 private sealed interface ChatRow {
     val key: String
     data class Single(val step: Step) : ChatRow { override val key get() = "s${step.i}" }
-    data class Process(val steps: List<Step>, val answer: Step?) : ChatRow { override val key get() = "p${steps.first().i}" }
-    data class Answer(val step: Step, val isFinal: Boolean = true) : ChatRow { override val key get() = "a${step.i}" }
+    data class Process(
+        val steps: List<Step>,
+        val answer: Step?,
+        val focus: String = "",
+        val plan: List<com.local.agremote.PlanStep> = emptyList(),
+        val startTime: String = "",
+        val endTime: String = "",
+        val anchorI: Int = 0,
+    ) : ChatRow { override val key get() = "p${steps.firstOrNull()?.i ?: answer?.i ?: anchorI}" }
+    data class Answer(val step: Step, val isFinal: Boolean = true, val fileSummary: FileSummary? = null) : ChatRow { override val key get() = "a${step.i}" }
+    data class FileSummary(
+        override val key: String,
+        val files: List<TurnFileChange>,
+        val added: Int,
+        val removed: Int,
+    ) : ChatRow
     data class Voice(val chat: com.local.agremote.VoiceChatRec) : ChatRow { override val key get() = "v${chat.startedAt}" }
 }
 
 private fun rowTime(r: ChatRow): String = when (r) {
     is ChatRow.Single -> r.step.time
-    is ChatRow.Process -> r.steps.first().time
+    is ChatRow.Process -> r.steps.firstOrNull()?.time ?: r.startTime.ifBlank { r.answer?.time ?: "" }
     is ChatRow.Answer -> r.step.time
+    is ChatRow.FileSummary -> ""
     is ChatRow.Voice -> r.chat.startedAt
 }
 
@@ -1275,19 +1435,49 @@ private fun VoiceChatBlock(vm: AppViewModel, c: com.local.agremote.VoiceChatRec)
 private fun groupRows(steps: List<Step>, turnActive: Boolean = false): List<ChatRow> {
     val out = mutableListOf<ChatRow>()
     var seg = mutableListOf<Step>()
+    var segFocus = ""
+    var segPlan: List<com.local.agremote.PlanStep> = emptyList()
+    var segStartTime = ""
+    var segEndTime = ""
+    var segAnchorI = 0
     var lastAnswerIdx = -1
+    val turnFiles = LinkedHashMap<String, TurnFileChange>()
+    var lastFileStepI = 0
+
+    fun touchSegTime(st: Step) {
+        val t0 = st.startTime.ifBlank { st.time }
+        if (t0.isNotBlank() && (segStartTime.isBlank() || t0 < segStartTime)) segStartTime = t0
+        val t1 = st.time.ifBlank { st.startTime }
+        if (t1.isNotBlank() && (segEndTime.isBlank() || t1 > segEndTime)) segEndTime = t1
+    }
 
     fun flushProcess(answer: Step? = null) {
-        if (seg.isEmpty()) return
-        out += ChatRow.Process(seg, answer)
+        if (seg.isEmpty()) {
+            segFocus = ""; segPlan = emptyList(); segStartTime = ""; segEndTime = ""; segAnchorI = 0
+            return
+        }
+        out += ChatRow.Process(seg, answer, segFocus, segPlan, segStartTime, segEndTime, segAnchorI)
         seg = mutableListOf()
+        segFocus = ""; segPlan = emptyList(); segStartTime = ""; segEndTime = ""; segAnchorI = 0
     }
 
     fun markTurnFinal() {
+        val summary = if (turnFiles.isNotEmpty()) {
+            val list = turnFiles.values.toList()
+            turnFiles.clear()
+            ChatRow.FileSummary(
+                key = "fs_$lastFileStepI",
+                files = list,
+                added = list.sumOf { it.additions },
+                removed = list.sumOf { it.deletions },
+            )
+        } else null
         if (lastAnswerIdx >= 0) {
             val prev = out[lastAnswerIdx] as? ChatRow.Answer
-            if (prev != null) out[lastAnswerIdx] = prev.copy(isFinal = true)
+            if (prev != null) out[lastAnswerIdx] = prev.copy(isFinal = true, fileSummary = summary)
             lastAnswerIdx = -1
+        } else if (summary != null) {
+            out += summary
         }
     }
 
@@ -1295,21 +1485,160 @@ private fun groupRows(steps: List<Step>, turnActive: Boolean = false): List<Chat
         when {
             st.waiting != null || st.kind == "user" || st.kind == "error" -> {
                 flushProcess(null)
-                if (st.kind == "user" || st.kind == "error") markTurnFinal()
+                if (st.kind == "user" || st.kind == "error") {
+                    markTurnFinal()
+                    turnFiles.clear()
+                }
                 out += ChatRow.Single(st)
             }
+            st.kind == "focus" -> {
+                if (segAnchorI == 0) segAnchorI = st.i
+                segFocus = st.text
+                touchSegTime(st)
+            }
+            st.kind == "plan" -> {
+                if (segAnchorI == 0) segAnchorI = st.i
+                segPlan = st.plan
+                touchSegTime(st)
+            }
             st.kind == "assistant" && (st.text.isNotBlank() || st.attachments.isNotEmpty()) -> {
+                touchSegTime(st)
                 if (st.thinking.isNotBlank()) seg += st
                 flushProcess(st)
                 lastAnswerIdx = out.size
                 out += ChatRow.Answer(st, isFinal = false)
             }
-            else -> seg += st
+            else -> {
+                if (segAnchorI == 0) segAnchorI = st.i
+                touchSegTime(st)
+                if (st.kind == "file" && st.text.isNotBlank() && st.status != "error") {
+                    val k = st.text.lowercase()
+                    val name = st.text.substringAfterLast('/').substringAfterLast('\\')
+                    val prev = turnFiles[k]
+                    turnFiles[k] = TurnFileChange(
+                        path = st.text,
+                        name = name,
+                        additions = (prev?.additions ?: 0) + st.additions,
+                        deletions = (prev?.deletions ?: 0) + st.deletions,
+                    )
+                    lastFileStepI = st.i
+                }
+                seg += st
+            }
         }
     }
     flushProcess(null)
     if (!turnActive) markTurnFinal()
     return out
+}
+
+private fun parseIsoMs(iso: String): Long? =
+    if (iso.isBlank()) null else runCatching { java.time.Instant.parse(iso).toEpochMilli() }.getOrNull()
+
+private fun formatElapsed(ms: Long, compact: Boolean): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(1L)
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return when {
+        h > 0L -> if (m > 0L) "${h}h ${m}m" else "${h}h"
+        m > 0L -> if (compact) "${m}m" else "${m}m ${s}s"
+        else -> "${s}s"
+    }
+}
+
+@Composable
+private fun FilesChangedCard(r: ChatRow.FileSummary, onReview: () -> Unit) {
+    var expanded by rememberSaveable(r.key) { mutableStateOf(false) }
+    val green = Color(0xFF2E7D32)
+    val red = Color(0xFFC62828)
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 3.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        tr("{0} 个文件已更改").replace("{0}", "${r.files.size}"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (r.added > 0 || r.removed > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        if (r.added > 0) Text("+${r.added}", style = MaterialTheme.typography.bodyMedium, color = green)
+                        if (r.removed > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Text("-${r.removed}", style = MaterialTheme.typography.bodyMedium, color = red)
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        if (expanded) Icons.Rounded.ExpandMore else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        null,
+                        Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    onClick = onReview,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Difference, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(5.dp))
+                        Text(tr("审查"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+            if (expanded) {
+                Column(
+                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    r.files.forEach { f ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Description, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                f.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (f.additions > 0) Text("+${f.additions}", style = MaterialTheme.typography.labelSmall, color = green)
+                            if (f.deletions > 0) {
+                                Spacer(Modifier.width(6.dp))
+                                Text("-${f.deletions}", style = MaterialTheme.typography.labelSmall, color = red)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1404,14 +1733,40 @@ private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process, l
         }
     }
 
-    val tools = r.steps.count { it.kind != "assistant" }
     val running = r.answer == null && r.steps.any { it.status == "running" || it.status == "waiting" }
-    val cur = r.steps.lastOrNull { it.status == "running" } ?: r.steps.last()
-    val label = when {
-        open -> tr("收起思考过程")
-        running -> "${tr("思考过程")} · " + (if (cur.kind == "assistant") tr("思考中") else cur.title) + "…"
-        tools > 0 -> "${tr("思考过程")} · $tools ${tr("个步骤")}"
-        else -> tr("思考过程")
+    val cur = r.steps.lastOrNull { it.status == "running" } ?: r.steps.lastOrNull()
+    val startMs = remember(r.startTime, r.steps.firstOrNull()?.startTime, r.steps.firstOrNull()?.time) {
+        parseIsoMs(r.startTime) ?: parseIsoMs(r.steps.firstOrNull()?.startTime.orEmpty())
+            ?: parseIsoMs(r.steps.firstOrNull()?.time.orEmpty())
+    }
+    val endMs = remember(r.endTime, r.answer?.time, r.steps.lastOrNull()?.time) {
+        parseIsoMs(r.endTime) ?: parseIsoMs(r.answer?.time.orEmpty()) ?: parseIsoMs(r.steps.lastOrNull()?.time.orEmpty())
+    }
+    var nowMs by remember(running, startMs) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(running, startMs) {
+        if (running && startMs != null) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                kotlinx.coroutines.delay(1000)
+            }
+        }
+    }
+    val liveElapsed = if (running && startMs != null) formatElapsed((nowMs - startMs).coerceAtLeast(1000L), compact = false) else ""
+    val doneElapsed = if (!running && startMs != null && endMs != null) formatElapsed((endMs - startMs).coerceAtLeast(1000L), compact = true) else ""
+    val headText = when {
+        running -> r.focus.ifBlank {
+            when {
+                cur == null -> tr("思考中")
+                cur.kind == "assistant" -> tr("思考中")
+                cur.text.isNotBlank() -> "${cur.title} ${cur.text.substringAfterLast('/').substringAfterLast('\\')}"
+                else -> cur.title
+            }
+        }
+        doneElapsed.isNotBlank() -> tr("已耗时 {0}").replace("{0}", doneElapsed)
+        else -> {
+            val tools = r.steps.count { it.kind != "assistant" }
+            if (tools > 0) "${tr("思考过程")} · $tools ${tr("个步骤")}" else tr("思考过程")
+        }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(
@@ -1421,12 +1776,53 @@ private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process, l
                 .padding(vertical = 4.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 正在思考时用强调色（浅色底上文字自动加深），其余时候是灰色
-            val textTint = if (running) accentText() else MaterialTheme.colorScheme.outline
-            Text(label, style = MaterialTheme.typography.labelMedium, color = textTint,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.outline)
+            Text(
+                headText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (running && liveElapsed.isNotBlank()) {
+                Spacer(Modifier.width(8.dp))
+                Text(liveElapsed, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                if (open) Icons.Rounded.ExpandMore else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                null,
+                Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.outline,
+            )
+            if (!running && r.plan.isNotEmpty()) {
+                val doneSteps = r.plan.count { it.status == "done" }
+                val totalSteps = r.plan.size
+                val frac = (doneSteps.toFloat() / totalSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val ringTrack = MaterialTheme.colorScheme.outlineVariant
+                val ringFill = MaterialTheme.colorScheme.outline
+                Spacer(Modifier.width(10.dp))
+                Canvas(Modifier.size(13.dp)) {
+                    val sw = 2.dp.toPx()
+                    drawCircle(color = ringTrack, style = Stroke(width = sw))
+                    if (frac > 0f) {
+                        drawArc(
+                            color = ringFill,
+                            startAngle = -90f,
+                            sweepAngle = 360f * frac,
+                            useCenter = false,
+                            style = Stroke(width = sw, cap = StrokeCap.Round),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    tr("{0}/{1} 步骤").replace("{0}", "$doneSteps").replace("{1}", "$totalSteps"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                )
+            }
         }
         if (showBody) {
             Box(
@@ -1501,7 +1897,13 @@ private fun ThinkingBody(vm: AppViewModel, chatId: String, step: Step) {
 }
 
 @Composable
-private fun AnswerBody(vm: AppViewModel, step: Step, copy: Boolean = true) {
+private fun AnswerBody(
+    vm: AppViewModel,
+    step: Step,
+    copy: Boolean = true,
+    fileSummary: ChatRow.FileSummary? = null,
+    onReviewFiles: () -> Unit = {},
+) {
     val chat by vm.chat.collectAsState()
     val votes by vm.votes.collectAsState()
     val vote = votes["${chat.id ?: ""}:${step.i}"] ?: 0
@@ -1515,10 +1917,14 @@ private fun AnswerBody(vm: AppViewModel, step: Step, copy: Boolean = true) {
         }
         if (step.text.isNotBlank()) {
             Markdown(step.text, Modifier.fillMaxWidth().padding(horizontal = 2.dp), onLink = { vm.openLink(it) })
-            if (copy && step.status != "running") Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+        }
+        if (fileSummary != null) {
+            FilesChangedCard(fileSummary, onReview = onReviewFiles)
+        }
+        if (step.text.isNotBlank() && copy && step.status != "running") Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
                 IconButton(onClick = { vm.copy(step.text) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Rounded.ContentCopy, tr("复制"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
                 }
@@ -1558,7 +1964,6 @@ private fun AnswerBody(vm: AppViewModel, step: Step, copy: Boolean = true) {
                     Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                 }
             }
-        }
         if (step.status == "running" && step.text.isBlank() && step.thinking.isBlank()) {
             Text(tr("思考中…"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
         }

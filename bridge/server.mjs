@@ -412,6 +412,7 @@ function normalizeStep(step, index) {
   let status = STATUS_MAP[short(step.status, 'CORTEX_STEP_STATUS_')] || 'done';
   const p = payloadOf(step);
   const out = { i: index, type, status, kind: 'tool', title: TITLES[type] || type.replace(/_/g, ' '), text: '', detail: '',
+    startTime: step.metadata?.createdAt || step.metadata?.startedAt || '',
     time: step.metadata?.completedAt || step.metadata?.finishedGeneratingAt || step.metadata?.createdAt || '',
     trajectoryId: step.metadata?.sourceTrajectoryStepInfo?.trajectoryId || '' };
 
@@ -450,14 +451,76 @@ function normalizeStep(step, index) {
     out.text = uriPath(p.absolutePathUri || p.targetFileUri || '');
     out.sub = short(p.fileChangeType, 'FILE_CHANGE_TYPE_');
     out.detail = cut(diffText(p.diff) || (p.replacementChunks || []).map(c => `- ${c.targetContent ?? ''}\n+ ${c.replacementContent ?? ''}`).join('\n'));
+    const { additions, deletions } = countDiffLines(p.diff);
+    if (additions > 0 || deletions > 0) {
+      out.additions = additions;
+      out.deletions = deletions;
+      out.sub = `${out.sub ? out.sub + ' · ' : ''}+${additions} −${deletions}`;
+    }
   } else if (type === 'code_action') {
     out.kind = 'file';
     const spec = p.actionSpec || {};
     out.text = uriPath(firstString(spec.createFile || spec.command || spec, ['absoluteUri', 'absolutePathUri', 'path', 'uri'])
       || findDeep(spec, /uri$|path$/i) || '');
     out.sub = p.description || '';
-    out.detail = cut(diffText(p.actionResult?.edit?.diff || findDeepObj(p.actionResult, 'diff')));
-    if (p.diffStats) out.sub = `${out.sub ? out.sub + ' · ' : ''}+${p.diffStats.linesAdded || 0} −${p.diffStats.linesRemoved || 0}`;
+    const diff = p.actionResult?.edit?.diff || findDeepObj(p.actionResult, 'diff');
+    out.detail = cut(diffText(diff));
+    let add = Number(p.diffStats?.additions ?? p.diffStats?.linesAdded ?? 0);
+    let del = Number(p.diffStats?.deletions ?? p.diffStats?.linesRemoved ?? 0);
+    if (add === 0 && del === 0) {
+      const c = countDiffLines(diff);
+      add = c.additions; del = c.deletions;
+    }
+    out.additions = add;
+    out.deletions = del;
+    if (add > 0 || del > 0) out.sub = `${out.sub ? out.sub + ' · ' : ''}+${add} −${del}`;
+  } else if (type === 'generic') {
+    const toolName = step.metadata?.toolCall?.name || '';
+    const render = p.result?.stepRenderInfo || {};
+    const parts = Array.isArray(render.titleParts) ? render.titleParts : [];
+    if (toolName === 'update_steps') {
+      out.kind = 'plan';
+      out.title = render.title || '执行计划';
+      let parsed = [];
+      const rawSteps = p.args?.steps;
+      try {
+        const arr = typeof rawSteps === 'string' ? JSON.parse(rawSteps) : Array.isArray(rawSteps) ? rawSteps : [];
+        parsed = arr.map(s => ({ title: String(s.title || ''), status: String(s.status || 'pending') })).filter(s => s.title);
+      } catch {}
+      if (!parsed.length && typeof render.markdown === 'string') {
+        const markMap = { x: 'done', '>': 'in_progress', '!': 'failed', '-': 'skipped', ' ': 'pending' };
+        for (const line of render.markdown.split(/\r?\n/)) {
+          const mm = line.match(/^\s*-\s*\[(x|>| |!|-)\]\s*(.+)$/);
+          if (mm) parsed.push({ title: mm[2].trim(), status: markMap[mm[1]] || 'pending' });
+        }
+      }
+      out.plan = parsed;
+      if (!parsed.length) out.kind = 'hidden';
+    } else if (toolName === 'update_focus') {
+      out.kind = 'focus';
+      out.text = String(p.args?.focus || render.title || '').trim();
+      if (!out.text) out.kind = 'hidden';
+    } else if (toolName === 'edit_file' || toolName === 'write_file' || parts.some(x => x.fileDiff)) {
+      const fdPart = parts.find(x => x.fileDiff)?.fileDiff;
+      const fPart = parts.find(x => x.file)?.file;
+      out.kind = 'file';
+      out.title = toolName === 'write_file' ? '写入文件' : '编辑文件';
+      out.text = uriPath(fdPart?.uri || fPart?.uri || p.args?.Path || '');
+      out.additions = Number(fdPart?.diffStats?.additions || 0);
+      out.deletions = Number(fdPart?.diffStats?.deletions || 0);
+      if (out.additions > 0 || out.deletions > 0) out.sub = `+${out.additions} −${out.deletions}`;
+    } else if (render.hidden) {
+      out.kind = 'hidden';
+    } else {
+      out.title = TITLES[toolName] || render.titlePrefix || toolName.replace(/_/g, ' ') || '工具';
+      out.text = parts.map(pt => pt.text || (pt.file?.uri ? uriPath(pt.file.uri).split('/').pop() : '')).filter(Boolean).join(' ')
+        || String(p.args?.toolSummary || render.title || '').trim();
+      const term = Array.isArray(render.contentBlocks) ? render.contentBlocks.find(b => b.terminal)?.terminal : null;
+      if (term) {
+        out.detail = cut([term.command, term.output].filter(Boolean).join('\n'));
+        if (term.exitCode !== undefined) out.sub = `退出码 ${term.exitCode}`;
+      }
+    }
   } else if (type === 'error_message') {
     out.kind = 'error';
     out.text = p.error?.userErrorMessage || p.error?.shortError || p.error?.message || findDeep(p.error, /message|error/i) || '出错了';
@@ -572,6 +635,18 @@ function diffText(diff) {
     }).join('\n');
   }
   return typeof diff.unifiedDiff === 'string' ? diff.unifiedDiff : '';
+}
+function countDiffLines(diff) {
+  if (!diff || typeof diff !== 'object') return { additions: 0, deletions: 0 };
+  const lines = diff.lines || diff.unifiedDiff?.lines || findDeepObj(diff, 'lines');
+  if (!Array.isArray(lines)) return { additions: 0, deletions: 0 };
+  let additions = 0, deletions = 0;
+  for (const l of lines) {
+    const t = short(l.type, 'UNIFIED_DIFF_LINE_TYPE_');
+    if (t.includes('insert') || t.includes('add')) additions++;
+    else if (t.includes('delet') || t.includes('remov')) deletions++;
+  }
+  return { additions, deletions };
 }
 function findDeep(o, re, depth = 0) {
   if (!o || typeof o !== 'object' || depth > 4) return '';
@@ -1193,11 +1268,32 @@ async function getAgentStateUpdate(id) {
   finally { clearTimeout(t); }
 }
 
-/** 读取某个对话当前排队等待发送的用户消息（Antigravity 2.0 存在 pendingAgentMessages 里）。 */
-async function getPendingMessages(id) {
+function extractBgTasks(u) {
+  const out = [];
+  for (const item of (u?.backgroundTasksUpdate?.backgroundTasks || [])) {
+    const snap = item.taskSnapshot || {};
+    const td = item.step?.taskDetails || {};
+    const tid = snap.taskId || td.id || '';
+    if (!tid) continue;
+    const status = STATUS_MAP[short(item.step?.status, 'CORTEX_STEP_STATUS_')] || 'running';
+    out.push({
+      id: tid,
+      title: snap.toolSummary || td.title || snap.toolName || tid.split('/').pop(),
+      command: snap.description || td.description || '',
+      running: status === 'running' || status === 'waiting',
+      status,
+      progress: td.progress || '',
+      logPath: uriPath(snap.logUri || td.logUri || '').replace(/\\/g, '/'),
+      startTime: snap.startTime || '',
+    });
+  }
+  return out;
+}
+
+/** 读取某对话当前排队用户消息及运行中后台任务。 */
+async function getAgentLiveState(id) {
   const u = await getAgentStateUpdate(id);
-  const list = u?.pendingAgentMessagesUpdate?.pendingAgentMessages || [];
-  return list
+  const queued = (u?.pendingAgentMessagesUpdate?.pendingAgentMessages || [])
     .filter(m => !m.hideFromUser && (m.sender === 'user' || !m.sender))
     .map(m => ({
       id: m.id || '',
@@ -1206,6 +1302,13 @@ async function getPendingMessages(id) {
       immediate: m.deliveryStrategy === 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION',
     }))
     .filter(m => m.id && m.text);
+  const bgTasks = extractBgTasks(u).filter(t => t.running);
+  return { queued, bgTasks };
+}
+
+/** 读取某个对话当前排队等待发送的用户消息（Antigravity 2.0 存在 pendingAgentMessages 里）。 */
+async function getPendingMessages(id) {
+  return (await getAgentLiveState(id)).queued;
 }
 
 /** 读取与电脑 Antigravity 完全同步的概览、子代理、后台任务数据。 */
@@ -1269,23 +1372,7 @@ async function getOverview(id) {
 
   // 3) 后台任务：运行中的（backgroundTasksUpdate）置顶 + 全部历史（accumulatedSections[background_tasks]）
   const bgMap = new Map();
-  for (const item of (u?.backgroundTasksUpdate?.backgroundTasks || [])) {
-    const snap = item.taskSnapshot || {};
-    const td = item.step?.taskDetails || {};
-    const tid = snap.taskId || td.id || '';
-    if (!tid) continue;
-    const status = STATUS_MAP[short(item.step?.status, 'CORTEX_STEP_STATUS_')] || 'running';
-    bgMap.set(tid, {
-      id: tid,
-      title: snap.toolSummary || td.title || snap.toolName || tid.split('/').pop(),
-      command: snap.description || td.description || '',
-      running: status === 'running' || status === 'waiting',
-      status,
-      progress: td.progress || '',
-      logPath: uriPath(snap.logUri || td.logUri || '').replace(/\\/g, '/'),
-      startTime: snap.startTime || '',
-    });
-  }
+  for (const t of extractBgTasks(u)) bgMap.set(t.id, t);
   for (const item of secOf('background_tasks')) {
     const tid = item.id || '';
     if (!tid || bgMap.has(tid)) continue;
@@ -2735,12 +2822,12 @@ async function dl(){
         const limit = Math.max(0, parseInt(url.searchParams.get('limit') || '0', 10) || 0);
         const list = await listConversations();
         const c = list.find(x => x.id === id);
-        const [{ steps, model }, queued, voiceChats] = await Promise.all([
+        const [{ steps, model }, live, voiceChats] = await Promise.all([
           getSteps(id, offset, limit),
-          limit === 0 ? getPendingMessages(id).catch(() => []) : Promise.resolve([]),
+          limit === 0 ? getAgentLiveState(id).catch(() => ({ queued: [], bgTasks: [] })) : Promise.resolve({ queued: [], bgTasks: [] }),
           limit === 0 ? getVoiceChats(id) : Promise.resolve([]),
         ]);
-        return send(res, 200, { conversation: c || null, steps, model, queued, voiceChats });
+        return send(res, 200, { conversation: c || null, steps, model, queued: live.queued, voiceChats, bgTasks: live.bgTasks });
       }
       if (action === 'overview' && req.method === 'GET') {
         return send(res, 200, await getOverview(id));

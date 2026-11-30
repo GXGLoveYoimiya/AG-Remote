@@ -184,10 +184,12 @@ data class Question(val question: String, val multi: Boolean, val options: List<
 
 data class QueuedMsg(val id: String, val text: String, val time: String, val immediate: Boolean)
 
+data class PlanStep(val title: String, val status: String)
+
 data class Step(
     val i: Int,
     val type: String,
-    val kind: String, // user / assistant / tool / file / error / ask / hidden
+    val kind: String, // user / assistant / tool / file / error / ask / plan / focus / hidden
     val status: String, // running / waiting / done / error / canceled
     val title: String,
     val text: String,
@@ -199,6 +201,10 @@ data class Step(
     val waiting: Waiting?,
     val attachments: List<StepAttachment> = emptyList(),
     val mentions: List<Mention> = emptyList(),
+    val startTime: String = "",
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val plan: List<PlanStep> = emptyList(),
 )
 
 class ApiException(val code: Int, message: String) : IOException(message)
@@ -412,7 +418,7 @@ class Api(private val prefs: Prefs) {
     suspend fun conversations(): List<Conversation> = conversationsPage(0).items
 
     data class ConvDetail(val conv: Conversation?, val steps: List<Step>, val model: String, val queued: List<QueuedMsg> = emptyList(),
-                          val voiceChats: List<VoiceChatRec> = emptyList())
+                          val voiceChats: List<VoiceChatRec> = emptyList(), val bgTasks: List<BackgroundTaskItem> = emptyList())
 
     suspend fun conversation(id: String, offset: Int, limit: Int = 0): ConvDetail {
         val qs = if (limit > 0) "offset=$offset&limit=$limit" else "offset=$offset"
@@ -430,7 +436,8 @@ class Api(private val prefs: Prefs) {
             VoiceChatRec(x.optString("startedAt"), x.optString("stoppedAt"),
                 (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time")) } })
         }
-        return ConvDetail(c, (0 until a.length()).map { parseStep(a.getJSONObject(it)) }, o.optString("model"), queued, voiceChats)
+        return ConvDetail(c, (0 until a.length()).map { parseStep(a.getJSONObject(it)) }, o.optString("model"), queued, voiceChats,
+            parseBgTasks(o.optJSONArray("bgTasks")))
     }
 
     suspend fun send(id: String, text: String, model: String, attachments: List<Attachment> = emptyList(),
@@ -579,14 +586,19 @@ class Api(private val prefs: Prefs) {
                     o.optString("status"), o.optInt("steps"), o.optBoolean("killed"),
                     o.optString("created"), o.optString("updated"))
             },
-            backgroundTasks = (0 until bgs.length()).map {
-                val o = bgs.getJSONObject(it)
-                BackgroundTaskItem(o.optString("id"), o.optString("title"), o.optString("command"),
-                    o.optBoolean("running"), o.optString("status"), o.optString("progress"),
-                    o.optString("logPath"), o.optString("startTime"))
-            },
+            backgroundTasks = parseBgTasks(bgs),
             contextUsage = cw,
         )
+    }
+
+    private fun parseBgTasks(a: JSONArray?): List<BackgroundTaskItem> {
+        if (a == null) return emptyList()
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            BackgroundTaskItem(o.optString("id"), o.optString("title"), o.optString("command"),
+                o.optBoolean("running"), o.optString("status"), o.optString("progress"),
+                o.optString("logPath"), o.optString("startTime"))
+        }
     }
 
     suspend fun taskLog(cid: String, taskId: String): String =
@@ -953,6 +965,16 @@ class Api(private val prefs: Prefs) {
             },
             mentions = (o.optJSONArray("mentions") ?: JSONArray()).let { a ->
                 (0 until a.length()).map { a.getJSONObject(it).let { x -> Mention(x.optString("name"), x.optString("logo")) } }
+            },
+            startTime = o.optString("startTime"),
+            additions = o.optInt("additions"),
+            deletions = o.optInt("deletions"),
+            plan = (o.optJSONArray("plan") ?: JSONArray()).let { a ->
+                (0 until a.length()).mapNotNull { k ->
+                    val x = a.getJSONObject(k)
+                    val title = x.optString("title")
+                    if (title.isBlank()) null else PlanStep(title, x.optString("status", "pending"))
+                }
             },
         )
     }

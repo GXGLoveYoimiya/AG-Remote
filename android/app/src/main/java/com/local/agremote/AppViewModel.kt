@@ -39,6 +39,7 @@ data class ChatState(
     val pendingMentions: List<Mention> = emptyList(),
     val pendingBase: Int = 0, // 发送时已有的用户消息条数
     val voiceChats: List<VoiceChatRec> = emptyList(), // 这个对话里的实时语音记录
+    val bgTasks: List<BackgroundTaskItem> = emptyList(), // 运行中的后台任务
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -1277,7 +1278,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     } else conv
                     val filteredQueued = d.queued.filterNot { it.id in deletingQueuedIds }
                     _chat.value = now.copy(
-                        conv = finalConv, steps = d.steps, queued = filteredQueued, voiceChats = d.voiceChats,
+                        conv = finalConv, steps = d.steps, queued = filteredQueued, voiceChats = d.voiceChats, bgTasks = d.bgTasks,
                         loading = false, hasMoreHistory = tailOffset > 0, error = null, model = model,
                     )
                     persistChatCache(id, finalConv, d.steps, tailOffset, model)
@@ -1363,7 +1364,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         } else conv
                         val filteredQueued = d.queued.filterNot { it.id in deletingQueuedIds }
                         val nextState = now.copy(conv = finalConv, steps = steps, queued = filteredQueued, voiceChats = d.voiceChats,
-                            pendingFiles = if (pending == null) emptyList() else now.pendingFiles,
+                            bgTasks = d.bgTasks, pendingFiles = if (pending == null) emptyList() else now.pendingFiles,
                             loading = false, hasMoreHistory = if (isFull) false else now.hasMoreHistory, error = null, model = model, pending = pending)
                         if (nextState != now) _chat.value = nextState
                         persistChatCache(id, finalConv, steps, chatLoadedFrom, model)

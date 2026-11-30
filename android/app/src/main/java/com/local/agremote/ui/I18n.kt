@@ -481,6 +481,12 @@ object I18n {
         "已撤回" to "已撤回",
         "撤回失败：" to "撤回失敗：",
         "还原文件更改" to "還原檔案變更",
+        "执行计划" to "執行計畫",
+        "后台任务运行中" to "背景任務執行中",
+        "{0} 个文件已更改" to "{0} 個檔案已變更",
+        "审查" to "審查",
+        "已耗时 {0}" to "已耗時 {0}",
+        "{0}/{1} 步骤" to "{0}/{1} 步驟",
     )
 
     private val zhHK by lazy { buildZhHk() }
@@ -860,6 +866,12 @@ object I18n {
         "已撤回" to "取り消しました",
         "撤回失败：" to "取り消しに失敗：",
         "还原文件更改" to "ファイルの変更を元に戻す",
+        "执行计划" to "実行計画",
+        "后台任务运行中" to "バックグラウンドタスク実行中",
+        "{0} 个文件已更改" to "{0} 件のファイルを変更",
+        "审查" to "レビュー",
+        "已耗时 {0}" to "処理時間 {0}",
+        "{0}/{1} 步骤" to "{0}/{1} ステップ",
     )
 
     private val en by lazy { buildEn() }
@@ -1222,6 +1234,12 @@ object I18n {
         "已撤回" to "Reverted",
         "撤回失败：" to "Revert failed: ",
         "还原文件更改" to "Revert file changes",
+        "执行计划" to "Plan",
+        "后台任务运行中" to "Background task running",
+        "{0} 个文件已更改" to "{0} files changed",
+        "审查" to "Review",
+        "已耗时 {0}" to "Worked for {0}",
+        "{0}/{1} 步骤" to "{0}/{1} steps",
     )
 
     private val ko by lazy { buildKo() }
@@ -1733,6 +1751,12 @@ object I18n {
         "已撤回" to "되돌림",
         "撤回失败：" to "되돌리기 실패: ",
         "还原文件更改" to "파일 변경 사항 되돌리기",
+        "执行计划" to "실행 계획",
+        "后台任务运行中" to "백그라운드 작업 실행 중",
+        "{0} 个文件已更改" to "{0}개 파일 변경됨",
+        "审查" to "검토",
+        "已耗时 {0}" to "{0} 소요",
+        "{0}/{1} 步骤" to "{0}/{1} 단계",
     )
 
     private val es by lazy { buildEs() }
@@ -2255,6 +2279,12 @@ object I18n {
         "已撤回" to "Revertido",
         "撤回失败：" to "Error al revertir: ",
         "还原文件更改" to "Revertir cambios de archivos",
+        "执行计划" to "Plan",
+        "后台任务运行中" to "Tarea en segundo plano",
+        "{0} 个文件已更改" to "{0} archivos modificados",
+        "审查" to "Revisar",
+        "已耗时 {0}" to "Trabajó {0}",
+        "{0}/{1} 步骤" to "{0}/{1} pasos",
     )
 
     private val fr by lazy { buildFr() }
@@ -2777,6 +2807,12 @@ object I18n {
         "已撤回" to "Rétabli",
         "撤回失败：" to "Échec du rétablissement : ",
         "还原文件更改" to "Rétablir les modifications de fichiers",
+        "执行计划" to "Plan",
+        "后台任务运行中" to "Tâche en arrière-plan",
+        "{0} 个文件已更改" to "{0} fichiers modifiés",
+        "审查" to "Examiner",
+        "已耗时 {0}" to "Durée : {0}",
+        "{0}/{1} 步骤" to "{0}/{1} étapes",
     )
 
     private val de by lazy { buildDe() }
@@ -3299,6 +3335,12 @@ object I18n {
         "已撤回" to "Zurückgesetzt",
         "撤回失败：" to "Zurücksetzen fehlgeschlagen: ",
         "还原文件更改" to "Dateiänderungen rückgängig machen",
+        "执行计划" to "Plan",
+        "后台任务运行中" to "Hintergrundaufgabe läuft",
+        "{0} 个文件已更改" to "{0} Dateien geändert",
+        "审查" to "Prüfen",
+        "已耗时 {0}" to "Dauer: {0}",
+        "{0}/{1} 步骤" to "{0}/{1} Schritte",
     )
 
     private val ru by lazy { buildRu() }
@@ -3821,6 +3863,12 @@ object I18n {
         "已撤回" to "Откачено",
         "撤回失败：" to "Ошибка отката: ",
         "还原文件更改" to "Отменить изменения файлов",
+        "执行计划" to "План",
+        "后台任务运行中" to "Фоновая задача выполняется",
+        "{0} 个文件已更改" to "Изменено файлов: {0}",
+        "审查" to "Обзор",
+        "已耗时 {0}" to "Время работы: {0}",
+        "{0}/{1} 步骤" to "{0}/{1} шагов",
     )
 
     private val pt by lazy { buildPt() }
@@ -4343,6 +4391,12 @@ object I18n {
         "已撤回" to "Revertido",
         "撤回失败：" to "Falha ao reverter: ",
         "还原文件更改" to "Reverter alterações de arquivos",
+        "执行计划" to "Plano",
+        "后台任务运行中" to "Tarefa em segundo plano",
+        "{0} 个文件已更改" to "{0} arquivos alterados",
+        "审查" to "Revisar",
+        "已耗时 {0}" to "Tempo: {0}",
+        "{0}/{1} 步骤" to "{0}/{1} etapas",
     )
 
     private val tables by lazy { buildTables() }
