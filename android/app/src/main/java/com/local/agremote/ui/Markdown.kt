@@ -12,7 +12,6 @@ import android.os.Build
 import android.text.Spanned
 import android.text.method.LinkMovementMethod
 import android.text.style.AbsoluteSizeSpan
-import android.text.style.BackgroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ReplacementSpan
 import android.text.style.TypefaceSpan
@@ -427,6 +426,61 @@ private class RoundedCodeSpan(
     }
 }
 
+/** 跨行行内代码背景标记：由 [MarkdownTextView] 按每行字高逐行绘制分离的圆角背景，避免上下行粘连。 */
+private class MultiLineCodeBgSpan(val bgColor: Int)
+
+private class MarkdownTextView(context: Context) : TextView(context) {
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bgRect = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        val sp = text as? Spanned
+        val lo = layout
+        if (sp != null && lo != null) {
+            val spans = sp.getSpans(0, sp.length, MultiLineCodeBgSpan::class.java)
+            if (spans.isNotEmpty()) {
+                val d = resources.displayMetrics.density
+                val radius = 6f * d
+                val padH = 3f * d
+                val padV = 1.5f * d
+                val fm = paint.fontMetrics
+                val padL = totalPaddingLeft.toFloat()
+                val padT = totalPaddingTop.toFloat()
+                for (span in spans) {
+                    val sStart = sp.getSpanStart(span)
+                    val sEnd = sp.getSpanEnd(span)
+                    if (sStart < 0 || sEnd <= sStart) continue
+                    bgPaint.color = span.bgColor
+                    val firstLine = lo.getLineForOffset(sStart)
+                    val lastLine = lo.getLineForOffset(sEnd)
+                    for (line in firstLine..lastLine) {
+                        val lStart = maxOf(sStart, lo.getLineStart(line))
+                        val lEnd = minOf(sEnd, lo.getLineVisibleEnd(line))
+                        if (lEnd <= lStart) continue
+                        val x0 = lo.getPrimaryHorizontal(lStart)
+                        val x1 = if (lEnd == lo.getLineVisibleEnd(line) && line < lastLine) {
+                            lo.getLineRight(line)
+                        } else {
+                            lo.getPrimaryHorizontal(lEnd)
+                        }
+                        val left = (minOf(x0, x1) + padL - padH).coerceAtLeast(0f)
+                        val right = (maxOf(x0, x1) + padL + padH).coerceAtMost(width.toFloat())
+                        if (right <= left) continue
+                        val baseline = lo.getLineBaseline(line) + padT
+                        val lTop = lo.getLineTop(line) + padT
+                        val lBottom = lo.getLineBottom(line) + padT
+                        val top = (baseline + fm.ascent - padV).coerceAtLeast(lTop)
+                        val bottom = (baseline + fm.descent + padV).coerceAtMost(lBottom)
+                        bgRect.set(left, top, right, bottom)
+                        canvas.drawRoundRect(bgRect, radius, radius, bgPaint)
+                    }
+                }
+            }
+        }
+        super.onDraw(canvas)
+    }
+}
+
 @Composable
 private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Float = 15.5f, onLink: ((String) -> Unit)? = null) {
     val ctx = LocalContext.current
@@ -502,7 +556,7 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                             )
                         } else {
-                            visitor.builder().setSpan(BackgroundColorSpan(if (inLink) linkBg else codeBg), start, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            visitor.builder().setSpan(MultiLineCodeBgSpan(if (inLink) linkBg else codeBg), start, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                             visitor.builder().setSpan(TypefaceSpan("monospace"), start, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                             visitor.builder().setSpan(AbsoluteSizeSpan(codeSizePx.toInt()), start, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
@@ -550,7 +604,7 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
     AndroidView(
         modifier = modifier,
         factory = { c ->
-            TextView(c).apply {
+            MarkdownTextView(c).apply {
                 setTextIsSelectable(true)
                 movementMethod = LinkMovementMethod.getInstance()
                 setLineSpacing(4f * density, 1.22f)

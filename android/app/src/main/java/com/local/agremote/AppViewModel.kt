@@ -877,10 +877,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             "alive" -> withContext(Dispatchers.Main) {
                                 val wasOffline = _link.value != Link.Online
                                 _link.value = if (ev.optBoolean("ls")) Link.Online else Link.NoAntigravity
-                                // 连上或重连时补拉模型列表与电脑当前同步状态
+                                // 连上或重连时补拉模型列表、电脑当前同步状态，以及断线期间漏掉的会话与当前对话
                                 if (_link.value == Link.Online) {
                                     if (_models.value.isEmpty() && !modelsLoading) loadModels()
-                                    if (wasOffline) { loadSync(); loadDrafts() }
+                                    if (wasOffline) {
+                                        loadSync()
+                                        loadDrafts()
+                                        refreshList()
+                                        _chat.value.id?.let { reloadChat(it, full = false) }
+                                    }
                                 }
                             }
                             "stt" -> if (ev.optString("sid") == sttSid) { _sttText.value = ev.optString("text"); _sttStable.value = ev.optString("stable") }
@@ -907,6 +912,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             "changed" -> withContext(Dispatchers.Main) {
                                 val ids = ev.optJSONArray("ids") ?: JSONArray()
                                 refreshList()
+                                val cur = _chat.value.id
+                                if (cur != null && (0 until ids.length()).any { ids.getString(it) == cur }) reloadChat(cur, full = false)
+                            }
+                            "streaming" -> withContext(Dispatchers.Main) {
+                                val ids = ev.optJSONArray("ids") ?: JSONArray()
                                 val cur = _chat.value.id
                                 if (cur != null && (0 until ids.length()).any { ids.getString(it) == cur }) reloadChat(cur, full = false)
                             }
@@ -1331,7 +1341,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val cur = _chat.value
                 if (cur.id != id) return@launch
                 val firstOpen = if (isFull) 0 else cur.steps.indexOfFirst { it.status == "running" || it.status == "waiting" || it.status == "queued" }
-                    .let { if (it < 0) cur.steps.size else it }
+                    .let { if (it < 0) (cur.steps.size - 1).coerceAtLeast(0) else it }
                 val baseOffset = if (isFull) 0 else chatLoadedFrom
                 runCatching { api.conversation(id, baseOffset + firstOpen) }
                     .onSuccess { d ->

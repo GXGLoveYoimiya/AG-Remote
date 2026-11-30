@@ -640,10 +640,17 @@ function normIso(t) {
   return String(t).trim().replace(' ', 'T').replace(/\+00:00$/, 'Z');
 }
 
+let diskConvCache = { mtime: 0, at: 0, data: null };
+
 /** 从 conversation_summaries.db 补齐 Antigravity 重启后尚未加载进内存的历史会话。 */
 function listDiskConversations() {
   const dbPath = join(AG_ROOT, 'conversation_summaries.db');
   if (!existsSync(dbPath)) return [];
+  let mtime = 0;
+  try { mtime = statSync(dbPath).mtimeMs; } catch {}
+  if (diskConvCache.data && diskConvCache.mtime === mtime && Date.now() - diskConvCache.at < 10000) {
+    return diskConvCache.data;
+  }
   let db;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
@@ -677,6 +684,7 @@ function listDiskConversations() {
         permissionPreset: a.permissionPreset || '',
       });
     }
+    diskConvCache = { mtime, at: Date.now(), data: out };
     return out;
   } catch (e) {
     log('读取历史会话索引失败', e.message);
@@ -2098,29 +2106,46 @@ async function toggleConnector(b) {
 const clients = new Set();
 let lastList = new Map(); // id -> "status|steps|updated"
 let watcher = null;
+let ticking = false;
 
 function push(ev) {
   const line = `data: ${JSON.stringify(ev)}\n\n`;
-  for (const c of clients) c.write(line);
+  for (const c of clients) {
+    try { c.write(line); } catch { clients.delete(c); }
+  }
+}
+
+function scheduleTick(ms) {
+  if (watcher) { clearTimeout(watcher); watcher = null; }
+  if (clients.size) watcher = setTimeout(tick, ms);
 }
 
 async function tick() {
+  if (ticking || !clients.size) return;
+  ticking = true;
+  let nextDelay = 900;
   try {
     const list = await listConversations();
     const now = new Map(list.map(c => [c.id, `${c.status}|${c.steps}|${c.updated}|${c.title}|${c.pinned}|${c.archived}|${c.unread}|${c.waiting}`]));
     const changed = list.filter(c => lastList.get(c.id) !== now.get(c.id)).map(c => c.id);
     const removed = [...lastList.keys()].some(k => !now.has(k));
+    const running = list.filter(c => c.status === 'running' || c.status === 'waiting').map(c => c.id);
     if (changed.length || removed) push({ type: 'changed', ids: changed });
+    else if (running.length) push({ type: 'streaming', ids: running });
     lastList = now;
+    if (running.length) nextDelay = 350;
     push({ type: 'alive', ls: true });
   } catch (e) {
     // 只有真的找不到 Antigravity（503）才告诉手机“没开”；超时、数据库被占用等临时错误不算
     push({ type: 'alive', ls: e.status !== 503, error: e.message });
+  } finally {
+    ticking = false;
+    scheduleTick(nextDelay);
   }
 }
 function ensureWatcher() {
-  if (!watcher && clients.size) watcher = setInterval(tick, 1200);
-  if (watcher && !clients.size) { clearInterval(watcher); watcher = null; }
+  if (clients.size && !watcher && !ticking) scheduleTick(350);
+  if (!clients.size && watcher) { clearTimeout(watcher); watcher = null; }
 }
 
 // ---------------- HTTP ----------------
@@ -2306,6 +2331,7 @@ async function dl(){
 
     if (path === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.socket?.setNoDelay?.(true);
       res.write(': hi\n\n');
       if (jetbox) res.write(`data: ${JSON.stringify({ type: 'sync', ...syncInfo() })}\n\n`);
       clients.add(res);

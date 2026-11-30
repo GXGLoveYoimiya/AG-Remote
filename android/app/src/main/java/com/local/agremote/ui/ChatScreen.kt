@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -110,6 +111,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -170,6 +173,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -184,6 +188,7 @@ import androidx.compose.material.icons.rounded.Image
 import com.local.agremote.ModelInfo
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.drawscope.rotate
 import com.local.agremote.AppViewModel
 import com.local.agremote.Step
@@ -372,8 +377,8 @@ fun ChatScreen(
                         items(rowsRev, key = { it.key }) { r ->
                             when (r) {
                                 is ChatRow.Single -> StepItem(vm, chatId, hasWorkspace, r.step)
-                                is ChatRow.Process -> ProcessBlock(vm, chatId, r)
-                                is ChatRow.Answer -> AnswerBody(vm, r.step)
+                                is ChatRow.Process -> ProcessBlock(vm, chatId, r, listState)
+                                is ChatRow.Answer -> AnswerBody(vm, r.step, copy = r.isFinal)
                                 is ChatRow.Voice -> VoiceChatBlock(vm, r.chat)
                             }
                         }
@@ -1115,7 +1120,7 @@ private sealed interface ChatRow {
     val key: String
     data class Single(val step: Step) : ChatRow { override val key get() = "s${step.i}" }
     data class Process(val steps: List<Step>, val answer: Step?) : ChatRow { override val key get() = "p${steps.first().i}" }
-    data class Answer(val step: Step) : ChatRow { override val key get() = "a${step.i}" }
+    data class Answer(val step: Step, val isFinal: Boolean = true) : ChatRow { override val key get() = "a${step.i}" }
     data class Voice(val chat: com.local.agremote.VoiceChatRec) : ChatRow { override val key get() = "v${chat.startedAt}" }
 }
 
@@ -1171,26 +1176,135 @@ private fun VoiceChatBlock(vm: AppViewModel, c: com.local.agremote.VoiceChatRec)
 private fun groupRows(steps: List<Step>): List<ChatRow> {
     val out = mutableListOf<ChatRow>()
     var seg = mutableListOf<Step>()
-    fun flush() {
+    var lastAnswerIdx = -1
+
+    fun flushProcess(answer: Step? = null) {
         if (seg.isEmpty()) return
-        val last = seg.last()
-        val answer = last.takeIf { it.kind == "assistant" && (it.text.isNotBlank() || it.attachments.isNotEmpty()) }
-        val proc = seg.filter { it !== answer || it.thinking.isNotBlank() }
-        if (proc.isNotEmpty()) out += ChatRow.Process(proc, answer)
-        answer?.let { out += ChatRow.Answer(it) }
+        out += ChatRow.Process(seg, answer)
         seg = mutableListOf()
     }
-    for (st in steps) {
-        if (st.waiting != null || st.kind == "user" || st.kind == "error") { flush(); out += ChatRow.Single(st) }
-        else seg += st
+
+    fun markTurnFinal() {
+        if (lastAnswerIdx >= 0) {
+            val prev = out[lastAnswerIdx] as? ChatRow.Answer
+            if (prev != null) out[lastAnswerIdx] = prev.copy(isFinal = true)
+            lastAnswerIdx = -1
+        }
     }
-    flush()
+
+    for (st in steps) {
+        when {
+            st.waiting != null || st.kind == "user" || st.kind == "error" -> {
+                flushProcess(null)
+                if (st.kind == "user" || st.kind == "error") markTurnFinal()
+                out += ChatRow.Single(st)
+            }
+            st.kind == "assistant" && (st.text.isNotBlank() || st.attachments.isNotEmpty()) -> {
+                if (st.thinking.isNotBlank()) seg += st
+                flushProcess(st)
+                lastAnswerIdx = out.size
+                out += ChatRow.Answer(st, isFinal = false)
+            }
+            else -> seg += st
+        }
+    }
+    flushProcess(null)
+    markTurnFinal()
     return out
 }
 
 @Composable
-private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process) {
+private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process, listState: LazyListState) {
     var open by rememberSaveable(chatId, r.key) { mutableStateOf(false) }
+    var showBody by remember(chatId, r.key) { mutableStateOf(open) }
+    var animating by remember(chatId, r.key) { mutableStateOf(false) }
+    var renderedH by remember(chatId, r.key) { mutableIntStateOf(0) }
+    val fullHRef = remember(chatId, r.key) { intArrayOf(0) }
+    val currentHRef = remember(chatId, r.key) { intArrayOf(0) }
+    val progress = remember(chatId, r.key) { Animatable(if (open) 1f else 0f) }
+    var initialized by remember(chatId, r.key) { mutableStateOf(false) }
+
+    LaunchedEffect(open) {
+        if (!initialized) {
+            initialized = true
+            showBody = open
+            animating = false
+            progress.snapTo(if (open) 1f else 0f)
+            return@LaunchedEffect
+        }
+        if (open) {
+            if (!showBody) {
+                renderedH = 0
+                currentHRef[0] = 0
+                animating = true
+                showBody = true
+                progress.snapTo(0f)
+                // 等待 1 帧让 Box 在高度 0 时测出完整目标高度 fullHRef[0]
+                withFrameNanos {}
+                if (fullHRef[0] == 0) withFrameNanos {}
+            } else {
+                renderedH = currentHRef[0]
+                animating = true
+            }
+            val targetH = fullHRef[0]
+            if (targetH > 0) {
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                ) {
+                    val newH = (fullHRef[0] * value).roundToInt()
+                    val dh = newH - currentHRef[0]
+                    if (dh != 0) {
+                        currentHRef[0] = newH
+                        renderedH = newH
+                        Snapshot.sendApplyNotifications()
+                        listState.dispatchRawDelta(dh.toFloat())
+                    }
+                }
+                val finalDh = fullHRef[0] - currentHRef[0]
+                if (finalDh != 0) {
+                    currentHRef[0] = fullHRef[0]
+                    renderedH = fullHRef[0]
+                    Snapshot.sendApplyNotifications()
+                    listState.dispatchRawDelta(finalDh.toFloat())
+                }
+            }
+            animating = false
+        } else {
+            if (!showBody) return@LaunchedEffect
+            if (!animating) {
+                currentHRef[0] = fullHRef[0]
+                renderedH = fullHRef[0]
+                progress.snapTo(1f)
+            }
+            animating = true
+            if (currentHRef[0] > 0) {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                ) {
+                    val newH = (fullHRef[0] * value).roundToInt()
+                    val dh = newH - currentHRef[0]
+                    if (dh != 0) {
+                        currentHRef[0] = newH
+                        renderedH = newH
+                        Snapshot.sendApplyNotifications()
+                        listState.dispatchRawDelta(dh.toFloat())
+                    }
+                }
+                val finalDh = 0 - currentHRef[0]
+                if (finalDh != 0) {
+                    currentHRef[0] = 0
+                    renderedH = 0
+                    Snapshot.sendApplyNotifications()
+                    listState.dispatchRawDelta(finalDh.toFloat())
+                }
+            }
+            animating = false
+            showBody = false
+        }
+    }
+
     val tools = r.steps.count { it.kind != "assistant" }
     val running = r.answer == null && r.steps.any { it.status == "running" || it.status == "waiting" }
     val cur = r.steps.lastOrNull { it.status == "running" } ?: r.steps.last()
@@ -1202,7 +1316,10 @@ private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process) {
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(
-            Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = !open }.padding(vertical = 4.dp, horizontal = 2.dp),
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { open = !open }
+                .padding(vertical = 4.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // 正在思考时用强调色（浅色底上文字自动加深），其余时候是灰色
@@ -1212,13 +1329,29 @@ private fun ProcessBlock(vm: AppViewModel, chatId: String, r: ChatRow.Process) {
             Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(16.dp),
                 tint = MaterialTheme.colorScheme.outline)
         }
-        AnimatedVisibility(open) {
-            Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                r.steps.forEach { st ->
-                    if (st.kind == "assistant") {
-                        if (st.thinking.isNotBlank()) ThinkingBody(vm, chatId, st)
-                        if (st !== r.answer) AnswerBody(vm, st, copy = false)
-                    } else ToolRow(st)
+        if (showBody) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .graphicsLayer { alpha = if (animating) progress.value else 1f }
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        fullHRef[0] = placeable.height
+                        val h = if (animating) renderedH.coerceIn(0, placeable.height) else placeable.height
+                        if (!animating) currentHRef[0] = placeable.height
+                        layout(placeable.width, h) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    },
+            ) {
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    r.steps.forEach { st ->
+                        if (st.kind == "assistant") {
+                            if (st.thinking.isNotBlank()) ThinkingBody(vm, chatId, st)
+                            if (st !== r.answer) AnswerBody(vm, st, copy = false)
+                        } else ToolRow(st)
+                    }
                 }
             }
         }
@@ -1350,7 +1483,7 @@ private fun ToolRow(step: Step) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(200, easing = FastOutSlowInEasing)),
     ) {
         Column {
             Row(
