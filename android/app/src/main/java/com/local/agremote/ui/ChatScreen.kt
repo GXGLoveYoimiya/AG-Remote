@@ -555,17 +555,17 @@ internal fun ModelSheet(
     fun pageDepth(p: String): Int = if (p == "main") 0 else 1
     fun goBack() { page = "main" }
 
-    // 换系列时尽量保持同样的思考强度
+    // 切换模型系列时默认选中 Medium 思考强度（点击当前已选系列保持不变）
     fun pickFamily(levels: List<ModelInfo>) {
-        val keep = levels.find { it.level == cur?.level } ?: levels.first()
-        onPick(keep.model)
+        if (levels.any { it.model == selected }) return
+        val target = levels.find { it.level.equals("Medium", ignoreCase = true) } ?: levels.first()
+        onPick(target.model)
     }
 
     fun pickRoleFamily(levels: List<ModelInfo>, curRole: ModelInfo?, pick: (String) -> Unit) {
-        val keep = levels.find { it.level == curRole?.level }
-            ?: levels.find { it.level.equals("High", ignoreCase = true) }
-            ?: levels.first()
-        pick(keep.model)
+        val current = curRole?.takeIf { c -> levels.any { it.model == c.model } }
+        val target = current ?: levels.find { it.level.equals("Medium", ignoreCase = true) } ?: levels.first()
+        pick(target.model)
     }
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
