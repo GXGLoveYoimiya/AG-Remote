@@ -105,6 +105,7 @@ private fun Root(vm: AppViewModel) {
     var screen by rememberSaveable { mutableStateOf("chat") }
     var showPalette by rememberSaveable { mutableStateOf(false) }
     var showOverview by rememberSaveable { mutableStateOf(false) }
+    var usageSheet by remember { mutableStateOf(false) }
     val settings = screen != "chat"
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -145,8 +146,9 @@ private fun Root(vm: AppViewModel) {
                 showOverview = showOverview,
                 onShowOverview = { showOverview = it },
                 onOpenCustomizations = { screen = "customizations" },
-                onOpenUsage = { screen = "usage" },
+                onOpenUsage = { usageSheet = true },
             )
+            if (usageSheet) com.local.agremote.ui.UsageSheet(vm) { usageSheet = false }
         }
 
         secondaryTransition.AnimatedContent(

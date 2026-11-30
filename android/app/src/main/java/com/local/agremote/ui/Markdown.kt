@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -251,9 +251,18 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                 }
             }
             val numW = (lines.size.toString().length * 10 + 6).dp
+            val codeNoSheetUp = remember {
+                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                        source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
+                        if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.geometry.Offset.Zero
+                    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
+                        if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.unit.Velocity.Zero
+                }
+            }
             SelectionContainer {
                 Column(
-                    Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
+                    Modifier.fillMaxWidth().nestedScroll(codeNoSheetUp).verticalScroll(rememberScrollState())
                         .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -263,7 +272,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                                 Text("${i + 1}", Modifier.width(numW), style = codeStyle.copy(color = MaterialTheme.colorScheme.outline), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                             }
                             Spacer(Modifier.width(14.dp))
-                            Text(line.ifEmpty { " " }, softWrap = false, style = codeStyle)
+                            Text(line.ifEmpty { " " }, Modifier.weight(1f), softWrap = true, style = codeStyle)
                         }
                     }
                 }

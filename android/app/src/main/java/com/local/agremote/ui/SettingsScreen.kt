@@ -2,6 +2,7 @@ package com.local.agremote.ui
 
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Person
@@ -214,39 +215,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                 }
 
                 "usage" -> {
-                    val a = account
-                    if (a == null) item { Text(tr("读取中…"), Modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    else {
-                        a.groups.forEach { g ->
-                            item { SectionLabel(g.name) }
-                            if (g.models.isNotEmpty()) item {
-                                Text(g.models.joinToString("、"), Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            items(g.buckets) { b ->
-                                val sp = if (LocalAppLang.current.startsWith("zh") || LocalAppLang.current == "ja") "" else " "
-                                UsageCard(b.name, 1.0 - b.remaining, if (b.reset.isNotBlank()) "${untilText(b.reset)}$sp${tr("重置")}" else "", b.desc)
-                            }
-                        }
-                        // 允许 AI 额度超限使用：基础额度用完后用 AI Credits 继续（和电脑上的同一个设置）
-                        item { SectionLabel(tr("额度超限")) }
-                        item {
-                            CardGroup {
-                                ListRow(tr("允许 AI 额度超限使用"), desc = tr("基础额度用完后，用 AI Credits 继续使用模型"),
-                                    end = RowEnd.Toggle(a.useAiCredits) { vm.setUseAiCredits(it) })
-                            }
-                        }
-                        if (a.promptAvail != null || a.flowAvail != null) {
-                            item { SectionLabel("AI Credits") }
-                            item {
-                                CardGroup {
-                                    a.promptAvail?.let { ListRow("Prompt credits", value = creditText(it, a.promptMonthly), end = RowEnd.None) }
-                                    if (a.promptAvail != null && a.flowAvail != null) CardDivider(indent = false)
-                                    a.flowAvail?.let { ListRow("Flow credits", value = creditText(it, a.flowMonthly), end = RowEnd.None) }
-                                }
-                            }
-                        }
-                    }
+                    usageItems(vm, account)
                 }
 
                 "archived" -> {
@@ -591,6 +560,72 @@ private fun FontSettings(vm: AppViewModel, cfg: com.local.agremote.ThemeConfig) 
             ListRow(if (hasCustom) tr("更换字体文件") else tr("导入字体文件"), Icons.Rounded.Add, desc = tr("支持 TTF / OTF"), end = RowEnd.None) {
                 pick.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype", "application/octet-stream"))
             }
+        }
+    }
+}
+
+/** 用量内容：设置里的用量页和对话页弹出的用量面板共用。 */
+fun androidx.compose.foundation.lazy.LazyListScope.usageItems(vm: com.local.agremote.AppViewModel, account: com.local.agremote.Account?) {
+    val a = account
+    if (a == null) item { Text(tr("读取中…"), Modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    else {
+        a.groups.forEach { g ->
+            item { SectionLabel(g.name) }
+            if (g.models.isNotEmpty()) item {
+                Text(g.models.joinToString("、"), Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(g.buckets) { b ->
+                val sp = if (LocalAppLang.current.startsWith("zh") || LocalAppLang.current == "ja") "" else " "
+                UsageCard(b.name, 1.0 - b.remaining, if (b.reset.isNotBlank()) "${untilText(b.reset)}$sp${tr("重置")}" else "", b.desc)
+            }
+        }
+        // 允许 AI 额度超限使用：基础额度用完后用 AI Credits 继续（和电脑上的同一个设置）
+        item { SectionLabel(tr("额度超限")) }
+        item {
+            CardGroup {
+                ListRow(tr("允许 AI 额度超限使用"), desc = tr("基础额度用完后，用 AI Credits 继续使用模型"),
+                    end = RowEnd.Toggle(a.useAiCredits) { vm.setUseAiCredits(it) })
+            }
+        }
+        if (a.promptAvail != null || a.flowAvail != null) {
+            item { SectionLabel("AI Credits") }
+            item {
+                CardGroup {
+                    a.promptAvail?.let { ListRow("Prompt credits", value = creditText(it, a.promptMonthly), end = RowEnd.None) }
+                    if (a.promptAvail != null && a.flowAvail != null) CardDivider(indent = false)
+                    a.flowAvail?.let { ListRow("Flow credits", value = creditText(it, a.flowMonthly), end = RowEnd.None) }
+                }
+            }
+        }
+    }
+}
+
+/** 对话页点额度圈：从底部弹出的用量面板，高度随内容，上方留空（同语言选择）。 */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun UsageSheet(vm: com.local.agremote.AppViewModel, onClose: () -> Unit) {
+    val account by vm.account.collectAsState()
+    LaunchedEffect(Unit) { vm.loadAccount() }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            IconButton(onClick = onClose, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
+            Text(tr("用量"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = { vm.loadAccount() }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Rounded.Refresh, tr("刷新")) }
+        }
+        val noSheetUp = remember {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
+                    if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.geometry.Offset.Zero
+                override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
+                    if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+        LazyColumn(Modifier.nestedScroll(noSheetUp).navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            usageItems(vm, account)
         }
     }
 }
