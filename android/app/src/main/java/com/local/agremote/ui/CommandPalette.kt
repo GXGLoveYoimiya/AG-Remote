@@ -24,29 +24,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.MarkChatRead
+import androidx.compose.material.icons.rounded.MarkChatUnread
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,13 +98,6 @@ internal val SLASH_COMMANDS = listOf(
     SlashDef("/compact", "压缩整理当前长对话的上下文", "compact 压缩 总结 上下文"),
 )
 
-private val PALETTE_PRESETS = listOf(
-    "AGENT_PERMISSION_PRESET_DEFAULT" to ("Default" to "默认"),
-    "AGENT_PERMISSION_PRESET_REQUEST_REVIEW" to ("Request Review" to "请求审核"),
-    "AGENT_PERMISSION_PRESET_AUTO" to ("Auto" to "自动"),
-    "AGENT_PERMISSION_PRESET_TURBO" to ("Turbo Mode" to "极速模式"),
-)
-
 private sealed interface PaletteRow {
     val key: String
     data class Section(override val key: String, val title: String) : PaletteRow
@@ -130,15 +124,12 @@ fun CommandPaletteDialog(
     onDismiss: () -> Unit,
     onNavigate: (String) -> Unit,
     onOpenOverview: () -> Unit,
+    onToggleSidebar: () -> Unit = {},
+    onRenameConv: (Conversation) -> Unit = {},
 ) {
     val list by vm.list.collectAsState()
     val chat by vm.chat.collectAsState()
     val projects by vm.projects.collectAsState()
-    val models by vm.models.collectAsState()
-    val selectedModel by vm.selected.collectAsState()
-    val preset by vm.preset.collectAsState()
-    val skills by vm.skills.collectAsState()
-    val connectors by vm.connectors.collectAsState()
     val theme by vm.theme.collectAsState()
     val overview by vm.overview.collectAsState()
 
@@ -171,7 +162,7 @@ fun CommandPaletteDialog(
     }
 
     val lang = LocalAppLang.current
-    val rows = remember(q, tab, lang, list, chat.id, chat.conv, chat.steps, projects, models, selectedModel, preset, skills, connectors, theme, overview) {
+    val rows = remember(q, tab, lang, list, chat.id, chat.conv, chat.steps, projects, theme, overview) {
         val t = { k: String -> I18n.t(lang, k) }
         val out = mutableListOf<PaletteRow>()
         val curConv = chat.conv
@@ -180,168 +171,136 @@ fun CommandPaletteDialog(
 
         when (tab) {
             "cmd" -> {
-                // 快捷操作
-                val actions = buildList {
-                    add(PaletteRow.Entry("act_new", Icons.Rounded.EditNote, t("新建对话"), t("开始一个全新的会话")) {
-                        vm.newChat(); onNavigate("chat"); onDismiss()
-                    })
-                    add(PaletteRow.Entry("act_browser", Icons.Rounded.Language, t("打开内置浏览器"), t("在应用内浏览网页或本地服务")) {
-                        onDismiss(); vm.openBrowser()
-                    })
-                    if (hasChat) {
-                        add(PaletteRow.Entry("act_overview", Icons.Rounded.SpaceDashboard, t("打开当前对话概览"), t("查看产物、文件改动、终端和链接")) {
-                            onNavigate("chat"); onDismiss(); onOpenOverview()
-                        })
+                val visibleList = list.filter { !it.archived }
+                val curIdx = visibleList.indexOfFirst { it.id == chat.id }
+                val commands = buildList<Pair<PaletteRow.Entry, String>> {
+                    if (curIdx in 0 until visibleList.lastIndex) {
+                        add(
+                            PaletteRow.Entry("act_next", Icons.Rounded.ArrowDownward, t("选择下一会话")) {
+                                vm.openChat(visibleList[curIdx + 1].id); onNavigate("chat"); onDismiss()
+                            } to "select next conversation 选择下一会话",
+                        )
                     }
-                    if (hasChat && curRunning) {
-                        add(PaletteRow.Entry("act_stop", Icons.Rounded.Stop, t("停止当前运行"), t("中断正在执行的 Agent 任务")) {
-                            vm.cancel(); onDismiss()
-                        })
+                    if (curIdx > 0) {
+                        add(
+                            PaletteRow.Entry("act_prev", Icons.Rounded.ArrowUpward, t("选择上一会话")) {
+                                vm.openChat(visibleList[curIdx - 1].id); onNavigate("chat"); onDismiss()
+                            } to "select previous conversation 选择上一会话",
+                        )
                     }
                     if (curConv != null) {
-                        add(PaletteRow.Entry("act_pin", Icons.Rounded.PushPin,
-                            if (curConv.pinned) t("取消置顶当前对话") else t("置顶当前对话"), curConv.title) {
-                            vm.setPinned(curConv.id, !curConv.pinned); onDismiss()
-                        })
-                        add(PaletteRow.Entry("act_copy", Icons.Rounded.ContentCopy, t("复制当前对话全部内容"), curConv.title) {
-                            vm.copyConversation(curConv.id); onDismiss()
-                        })
-                        add(PaletteRow.Entry("act_archive", Icons.Rounded.Archive, t("归档当前对话"), curConv.title) {
-                            vm.setArchived(curConv.id, true); onDismiss()
-                        })
+                        add(
+                            PaletteRow.Entry(
+                                "act_pin",
+                                Icons.Rounded.PushPin,
+                                if (curConv.pinned) t("取消置顶此会话") else t("置顶此会话"),
+                            ) {
+                                vm.setPinned(curConv.id, !curConv.pinned); onDismiss()
+                            } to "pin unpin conversation 置顶此会话 取消置顶此会话",
+                        )
+                        add(
+                            PaletteRow.Entry(
+                                "act_unread",
+                                if (curConv.unread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread,
+                                if (curConv.unread) t("将此会话标为已读") else t("将此会话标为未读"),
+                            ) {
+                                vm.setUnread(curConv.id, !curConv.unread); onDismiss()
+                            } to "mark read unread conversation 未读 已读",
+                        )
+                        add(
+                            PaletteRow.Entry("act_rename", Icons.Rounded.Edit, t("重命名此会话")) {
+                                onDismiss(); onRenameConv(curConv)
+                            } to "rename conversation 重命名此会话",
+                        )
+                        add(
+                            PaletteRow.Entry("act_archive", Icons.Rounded.Archive, t("归档此会话")) {
+                                vm.setArchived(curConv.id, true); onDismiss()
+                            } to "archive conversation 归档此会话",
+                        )
+                        add(
+                            PaletteRow.Entry("act_copy_md", Icons.Rounded.ContentCopy, t("复制会话 Markdown")) {
+                                vm.copyConversation(curConv.id); onDismiss()
+                            } to "copy conversation markdown 复制会话",
+                        )
                     }
-                    add(PaletteRow.Entry("act_auto", Icons.Rounded.Schedule, t("打开自动化"), t("管理定时运行的后台任务")) {
-                        onNavigate("automations"); onDismiss()
-                    })
-                    add(PaletteRow.Entry("act_cust", Icons.Rounded.Extension, t("打开自定义扩展"), t("插件市场、连接器与扩展状态")) {
-                        onNavigate("customizations"); onDismiss()
-                    })
-                    add(PaletteRow.Entry("act_settings", Icons.Rounded.Settings, t("打开设置与额度"), t("额度、外观主题、推送和连接")) {
-                        onNavigate("settings"); onDismiss()
-                    })
-                    val nextDark = when (theme.darkMode) { "light" -> "dark"; "dark" -> "system"; else -> "light" }
-                    val nextDarkLabel = when (nextDark) { "dark" -> t("深色"); "light" -> t("浅色"); else -> t("系统") }
-                    val curDarkLabel = when (theme.darkMode) { "dark" -> t("深色"); "light" -> t("浅色"); else -> t("系统") }
-                    add(PaletteRow.Entry("act_dark",
-                        if (nextDark == "dark") Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                        "${t("切换外观模式")} → $nextDarkLabel", "${t("当前")}：$curDarkLabel") {
-                        vm.updateTheme(theme.copy(darkMode = nextDark))
-                        vm.showToast(nextDarkLabel)
-                        onDismiss()
-                    })
-                    fun styleLabel(s: String) = when (s) { "material" -> "Material You"; "miuix" -> "Miuix"; else -> t("默认") }
-                    val nextStyle = when (theme.style) { "default" -> "material"; "material" -> "miuix"; else -> "default" }
-                    val nextStyleLabel = styleLabel(nextStyle)
-                    add(PaletteRow.Entry("act_style", Icons.Rounded.Palette, "${t("切换主题风格")} → $nextStyleLabel",
-                        "${t("当前")}：${styleLabel(theme.style)}") {
-                        vm.updateTheme(theme.copy(style = nextStyle))
-                        vm.showToast(nextStyleLabel)
-                        onDismiss()
-                    })
-                    add(PaletteRow.Entry("act_refresh", Icons.Rounded.Refresh, t("刷新列表与同步状态"), t("重新拉取电脑端对话、项目与模型")) {
-                        vm.refreshList(); vm.refreshProjects(); vm.loadModels(); vm.loadSync()
-                        vm.showToast("已刷新")
-                        onDismiss()
-                    })
-                }.filter { matches(it.title, it.subtitle, it.key) }
+                    add(
+                        PaletteRow.Entry("act_model", Icons.Rounded.AutoAwesome, t("切换模型选择器")) {
+                            onNavigate("chat"); onDismiss(); vm.emitPaletteAction("model")
+                        } to "toggle model selector 切换模型选择器",
+                    )
+                    add(
+                        PaletteRow.Entry("act_voice", Icons.Rounded.Mic, t("切换语音录音")) {
+                            onNavigate("chat"); onDismiss(); vm.emitPaletteAction("voice")
+                        } to "toggle voice recording 切换语音录音",
+                    )
+                    if (hasChat) {
+                        add(
+                            PaletteRow.Entry("act_overview", Icons.Rounded.SpaceDashboard, t("切换概览面板")) {
+                                onNavigate("chat"); onDismiss(); onOpenOverview()
+                            } to "toggle overview panel 切换概览面板",
+                        )
+                    }
+                    if (hasChat && curRunning) {
+                        add(
+                            PaletteRow.Entry("act_stop", Icons.Rounded.Stop, t("停止生成")) {
+                                vm.cancel(); onDismiss()
+                            } to "cancel generation 停止生成",
+                        )
+                    }
+                    add(
+                        PaletteRow.Entry(
+                            "act_theme",
+                            if (theme.darkMode == "dark") Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            t("切换浅色/深色主题"),
+                        ) {
+                            val next = if (theme.darkMode == "dark") "light" else "dark"
+                            vm.updateTheme(theme.copy(darkMode = next))
+                            onDismiss()
+                        } to "toggle light dark themes 切换浅色深色主题",
+                    )
+                    add(
+                        PaletteRow.Entry("act_read_all", Icons.Rounded.MarkChatRead, t("全部标为已读")) {
+                            vm.markAllAsRead(); onDismiss()
+                        } to "mark all as read 全部标为已读",
+                    )
+                    add(
+                        PaletteRow.Entry("act_sidebar", Icons.Rounded.Menu, t("切换侧边栏")) {
+                            onDismiss(); onToggleSidebar()
+                        } to "toggle sidebar 切换侧边栏",
+                    )
+                    add(
+                        PaletteRow.Entry("act_settings", Icons.Rounded.Settings, t("打开设置")) {
+                            onNavigate("settings"); onDismiss()
+                        } to "open settings 打开设置",
+                    )
+                    add(
+                        PaletteRow.Entry("act_new", Icons.Rounded.EditNote, t("新建会话")) {
+                            vm.newChat(); onNavigate("chat"); onDismiss()
+                        } to "new conversation 新建会话",
+                    )
+                    add(
+                        PaletteRow.Entry("act_auto", Icons.Rounded.Schedule, t("自动化")) {
+                            onNavigate("automations"); onDismiss()
+                        } to "automations 自动化",
+                    )
+                    add(
+                        PaletteRow.Entry("pick_files", Icons.Rounded.Search, t("文件选择器")) {
+                            tab = "files"; query = ""
+                        } to "file picker 文件选择器",
+                    )
+                    add(
+                        PaletteRow.Entry("pick_conv", Icons.Rounded.ChatBubbleOutline, t("打开会话选择器")) {
+                            tab = "conv"; query = ""
+                        } to "open conversation picker 打开会话选择器",
+                    )
+                    add(
+                        PaletteRow.Entry("pick_proj", Icons.Rounded.Folder, t("打开项目选择器")) {
+                            tab = "proj"; query = ""
+                        } to "open project picker 打开项目选择器",
+                    )
+                }.filter { (entry, kw) -> matches(entry.title, kw) }.map { it.first }
 
-                if (actions.isNotEmpty()) {
-                    out.add(PaletteRow.Section("sec_act", t("快捷操作")))
-                    out.addAll(actions)
-                }
-
-                // 斜杠命令
-                val matchedSlash = SLASH_COMMANDS.filter { matches(it.cmd, it.desc, it.keywords) }
-                if (matchedSlash.isNotEmpty()) {
-                    out.add(PaletteRow.Section("sec_slash", t("斜杠命令")))
-                    matchedSlash.forEach { s ->
-                        out.add(PaletteRow.Entry(
-                            key = "slash_${s.cmd}",
-                            icon = Icons.Rounded.Terminal,
-                            title = s.cmd,
-                            subtitle = s.desc,
-                            mono = true,
-                            onClick = {
-                                vm.addSlashChip(s.cmd)
-                                onNavigate("chat")
-                                onDismiss()
-                            },
-                        ))
-                    }
-                }
-
-                // 切换模型
-                val matchedModels = models.filter { m -> matches(m.label, m.family, m.levelZh, m.desc, "模型 model") }
-                if (matchedModels.isNotEmpty()) {
-                    out.add(PaletteRow.Section("sec_model", t("切换模型")))
-                    matchedModels.forEach { m ->
-                        val label = if (m.levelZh.isNotBlank()) "${m.family} · ${m.levelZh}" else m.family
-                        out.add(PaletteRow.Entry(
-                            key = "model_${m.model}",
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = label,
-                            subtitle = m.desc,
-                            checked = m.model == selectedModel,
-                            onClick = { vm.pickModel(m.model); vm.showToast(label); onDismiss() },
-                        ))
-                    }
-                }
-
-                // 权限预设
-                val matchedPresets = PALETTE_PRESETS.filter { (id, pair) ->
-                    matches(pair.first, pair.second, presetLabel(vm, id), "权限 permission preset")
-                }
-                if (matchedPresets.isNotEmpty()) {
-                    out.add(PaletteRow.Section("sec_preset", t("权限预设（同步电脑）")))
-                    matchedPresets.forEach { (id, _) ->
-                        val lbl = presetLabel(vm, id)
-                        val on = preset == id || (preset.isBlank() && id.endsWith("DEFAULT"))
-                        out.add(PaletteRow.Entry(
-                            key = "preset_$id",
-                            icon = Icons.Rounded.FastForward,
-                            title = lbl,
-                            checked = on,
-                            onClick = { vm.setPreset(id); vm.showToast(lbl); onDismiss() },
-                        ))
-                    }
-                }
-
-                // 连接器 & Skills
-                val conns = (connectors ?: emptyList()).filter { c -> matches(c.name, c.description, "插件 plugin 连接器 connector") }
-                if (conns.isNotEmpty()) {
-                    out.add(PaletteRow.Section("sec_conn", "@ ${t("插件")}"))
-                    conns.forEach { c ->
-                        out.add(PaletteRow.Entry(
-                            key = "conn_${c.kind}_${c.key}",
-                            icon = Icons.Rounded.Extension,
-                            title = c.name,
-                            subtitle = c.description.ifBlank { if (c.connected == true) t("已连接") else "" },
-                            onClick = {
-                                vm.addMention(c)
-                                vm.showToast("@${c.name}")
-                                onNavigate("chat")
-                                onDismiss()
-                            },
-                        ))
-                    }
-                }
-                val sks = skills.filter { s -> matches(s.name, s.description, vm.zh(s.description), "skill 技能 规则") }
-                if (sks.isNotEmpty()) {
-                    out.add(PaletteRow.Section("sec_skill", t("技能与规则")))
-                    sks.forEach { s ->
-                        out.add(PaletteRow.Entry(
-                            key = "skill_${s.name}",
-                            icon = Icons.Rounded.AutoStories,
-                            title = s.name,
-                            subtitle = vm.zh(s.description),
-                            onClick = {
-                                vm.insertDraft("请使用 ${s.name} skill：")
-                                onNavigate("chat")
-                                onDismiss()
-                            },
-                        ))
-                    }
-                }
+                out.addAll(commands)
             }
 
             "files" -> {

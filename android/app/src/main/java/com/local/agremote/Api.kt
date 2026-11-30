@@ -364,6 +364,12 @@ class Api(private val prefs: Prefs) {
     val streamClient: OkHttpClient = client.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
     /** 操控请求专用快速超时客户端：防止单个丢包卡住串行队列 40 秒。 */
     private val inputClient: OkHttpClient = client.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS).build()
+    /** 发消息/带附件上传专用：放宽写入与读取超时，防止弱网传图或电脑忙碌时超时失败。 */
+    private val sendClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
 
     private fun req(path: String) = Request.Builder().url(prefs.base + path)
         .header("Authorization", "Bearer ${prefs.token}")
@@ -381,6 +387,9 @@ class Api(private val prefs: Prefs) {
 
     private suspend fun post(path: String, body: JSONObject) =
         call(req(path).post(body.toString().toRequestBody(json)).build())
+
+    private suspend fun postSend(path: String, body: JSONObject) =
+        callWith(sendClient, req(path).post(body.toString().toRequestBody(json)).build())
 
     suspend fun pair(code: String, name: String): String = pairAt(prefs.host, prefs.port, code, name)
 
@@ -426,7 +435,7 @@ class Api(private val prefs: Prefs) {
 
     suspend fun send(id: String, text: String, model: String, attachments: List<Attachment> = emptyList(),
                      mentions: List<Connector> = emptyList()) {
-        post("/api/conversations/$id/send", JSONObject().put("text", text).put("model", model)
+        postSend("/api/conversations/$id/send", JSONObject().put("text", text).put("model", model)
             .put("attachments", attachmentsJson(attachments)).put("mentions", mentionsJson(mentions)))
     }
     private fun mentionsJson(l: List<Connector>) = JSONArray().also { a ->
@@ -675,7 +684,7 @@ class Api(private val prefs: Prefs) {
     }
     suspend fun newConversation(text: String, model: String, attachments: List<Attachment> = emptyList(), preset: String = "",
                                 projectId: String = "", mentions: List<Connector> = emptyList()): String =
-        post("/api/conversations", JSONObject().put("text", text).put("model", model)
+        postSend("/api/conversations", JSONObject().put("text", text).put("model", model)
             .put("attachments", attachmentsJson(attachments)).put("permissionPreset", preset).put("projectId", projectId)
             .put("mentions", mentionsJson(mentions))).getString("id")
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -211,6 +212,20 @@ fun ChatScreen(
     val sendingQueuedIds by vm.sendingQueuedIds.collectAsState()
     var pickModel by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val askPaletteMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.startVoice() else Toast.makeText(ctx, I18n.t("需要麦克风权限才能语音输入"), Toast.LENGTH_SHORT).show()
+    }
+    LaunchedEffect(Unit) {
+        vm.paletteAction.collect { act ->
+            when (act) {
+                "model" -> pickModel = true
+                "voice" -> if (vm.recording.value) vm.stopVoice("keep")
+                else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.startVoice()
+                else askPaletteMic.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
     val voiceCall by vm.voiceCall.collectAsState()
     val curConv = s.conv ?: s.id?.let { id -> list.find { it.id == id } }
     val focusManager = LocalFocusManager.current
@@ -1591,10 +1606,16 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val textState = remember(id) { TextFieldState(initialText = vm.getDraft(id)) }
     val text = textState.text.toString()
     val allDrafts by vm.drafts.collectAsState()
-    LaunchedEffect(id, text) { vm.updateDraft(id, text) }
+    var draftRestoredKey by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id, text) {
+        if (textState.text.toString() == text) vm.updateDraft(id, text)
+        if (text.isNotEmpty()) draftRestoredKey = vm.draftKey(id)
+    }
     LaunchedEffect(id, allDrafts) {
-        val saved = allDrafts[vm.draftKey(id)].orEmpty()
-        if (saved.isNotEmpty() && textState.text.isEmpty()) {
+        val key = vm.draftKey(id)
+        val saved = allDrafts[key].orEmpty()
+        if (draftRestoredKey != key && saved.isNotEmpty() && textState.text.isEmpty()) {
+            draftRestoredKey = key
             textState.setTextAndPlaceCursorAtEnd(saved)
         }
     }
@@ -1657,6 +1678,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     }
     val atts by vm.attachments.collectAsState()
     val mentions by vm.mentions.collectAsState()
+    val slashChips by vm.slashChips.collectAsState()
     var plus by remember { mutableStateOf(false) }
     fun picked(uris: List<android.net.Uri>) { if (uris.isNotEmpty()) { plus = false; vm.addFromUris(uris) } }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1666,10 +1688,11 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { picked(it) }
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked(it) }
     fun sendNow(t: String) {
-        if (t.isBlank() && atts.isEmpty()) return
-        setText("")
+        if (t.isBlank() && atts.isEmpty() && slashChips.isEmpty()) return
+        draftRestoredKey = vm.draftKey(id)
         vm.clearDraft(id)
-        vm.send(t.trim().ifBlank { "请看附件。" }) { }
+        textState.clearText()
+        vm.send(t.trim().ifBlank { if (atts.isNotEmpty()) "请看附件。" else "" }) { }
     }
     // 开始录音时记录光标前后两段文字，识别结果精准插在闪烁光标位置后面，并把光标移到新插入文字末尾
     var baseBefore by remember { mutableStateOf("") }
@@ -1717,7 +1740,6 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.startVoice()
         else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
-    val slashChips by vm.slashChips.collectAsState()
     val voiceActive = recording || finalizing
     val expanded = imeVisible || sending || working || text.isNotEmpty() || voiceActive || atts.isNotEmpty() || mentions.isNotEmpty() || slashChips.isNotEmpty()
     var prevIme by remember { mutableStateOf(false) }

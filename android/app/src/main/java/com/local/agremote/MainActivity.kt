@@ -106,6 +106,7 @@ private fun Root(vm: AppViewModel) {
     var showPalette by rememberSaveable { mutableStateOf(false) }
     var showOverview by rememberSaveable { mutableStateOf(false) }
     var usageSheet by remember { mutableStateOf(false) }
+    var renameConv by remember { mutableStateOf<com.local.agremote.Conversation?>(null) }
     val settings = screen != "chat"
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -205,6 +206,34 @@ private fun Root(vm: AppViewModel) {
             onDismiss = { showPalette = false },
             onNavigate = { screen = it },
             onOpenOverview = { showOverview = true },
+            onToggleSidebar = { scope.launch { if (drawer.isOpen) drawer.close() else drawer.open() } },
+            onRenameConv = { renameConv = it },
+        )
+    }
+
+    renameConv?.let { c ->
+        var titleText by remember(c.id) { mutableStateOf(c.title) }
+        com.local.agremote.ui.AppAlertDialog(
+            onDismissRequest = { renameConv = null },
+            title = { androidx.compose.material3.Text(com.local.agremote.ui.tr("重命名")) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = titleText,
+                    onValueChange = { titleText = it },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { vm.rename(c.id, titleText.trim()); renameConv = null },
+                    enabled = titleText.isNotBlank(),
+                ) { androidx.compose.material3.Text(com.local.agremote.ui.tr("保存")) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { renameConv = null }) {
+                    androidx.compose.material3.Text(com.local.agremote.ui.tr("取消"))
+                }
+            },
         )
     }
 

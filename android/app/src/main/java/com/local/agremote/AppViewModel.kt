@@ -1602,6 +1602,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (v) manuallyUnread.add(id) else manuallyUnread.remove(id)
         annotate(id, JSONObject().put("unread", v))
     }
+    fun markAllAsRead() {
+        val unreadIds = _list.value.filter { it.unread }.map { it.id }
+        manuallyUnread.clear()
+        if (unreadIds.isEmpty()) { _toast.tryEmit("全部已读"); return }
+        _list.value = _list.value.map { if (it.unread) it.copy(unread = false) else it }
+        _chat.value.let { st -> if (st.conv?.unread == true) _chat.value = st.copy(conv = st.conv.copy(unread = false)) }
+        viewModelScope.launch {
+            unreadIds.forEach { id -> runCatching { api.annotate(id, JSONObject().put("unread", false)) } }
+        }
+    }
+    /** 命令面板动作事件（触发模型选择器 / 语音录音等 ChatScreen 内状态）。 */
+    private val _paletteAction = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val paletteAction = _paletteAction.asSharedFlow()
+    fun emitPaletteAction(action: String) { _paletteAction.tryEmit(action) }
+
     /** 底部带“撤销”的提示（归档对话后用）。 */
     class Undo(val message: String, val undo: () -> Unit)
     private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)

@@ -771,10 +771,15 @@ function readTranscriptMap(id) {
   }
 }
 
+const lastUserConfigByConv = new Map();
+const queuedExtrasByConv = new Map();
+
 async function getSteps(id, offset = 0, limit = 0) {
   const r = await rpc('GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: offset }, 30000);
   const allRaw = r.steps || [];
   const raw = limit > 0 ? allRaw.slice(0, limit) : allRaw;
+  const lastUserCfg = [...allRaw].reverse().find(s => s.userInput?.userConfig)?.userInput?.userConfig;
+  if (lastUserCfg) lastUserConfigByConv.set(id, lastUserCfg);
   // 这段步骤里最后一次回复用的模型（没有就是 ''，手机端沿用之前的）
   const lastModel = [...raw].reverse().find(s => s.metadata?.generatorModel)?.metadata.generatorModel || '';
   const steps = raw.map((s, k) => normalizeStep(s, offset + k));
@@ -1077,18 +1082,32 @@ async function sendMessage(id, text, model, attachments, mentions, delivery) {
   const media = toMedia(attachments);
   if (media.length) body.media = media;
   if (model) {
-    // 沿用这个对话上一条消息的完整 agent 配置，只把模型换掉
-    const r = await rpc('GetCascadeTrajectorySteps', { cascadeId: id }, 30000);
-    const lastUser = [...(r.steps || [])].reverse().find(s => s.userInput?.userConfig);
-    const cfg = structuredClone(lastUser?.userInput.userConfig || {});
+    // 沿用这个对话最近缓存的 agent 配置（缓存缺失时才兜底拉取，且不因 LS 忙碌阻塞发送）
+    let baseCfg = lastUserConfigByConv.get(id);
+    if (!baseCfg) {
+      try {
+        const r = await rpc('GetCascadeTrajectorySteps', { cascadeId: id }, 30000);
+        baseCfg = [...(r.steps || [])].reverse().find(s => s.userInput?.userConfig)?.userInput?.userConfig;
+        if (baseCfg) lastUserConfigByConv.set(id, baseCfg);
+      } catch {}
+    }
+    const cfg = structuredClone(baseCfg || {});
     const pair = await resolveOrchestratorPair(model);
     const pc = { ...(cfg.plannerConfig || {}), planModel: pair ? pair.planModel : model };
     if (pair?.executionModel) pc.planExecuteConfig = { executionModel: pair.executionModel };
     else delete pc.planExecuteConfig;
     cfg.plannerConfig = pc;
+    lastUserConfigByConv.set(id, cfg);
     body.cascadeConfig = cfg;
   }
-  await rpc('SendUserCascadeMessage', body, 30000);
+  await rpc('SendUserCascadeMessage', body, media.length ? 90000 : 60000);
+  if (delivery === 'queue' && ((attachments && attachments.length) || (mentions && mentions.length))) {
+    const now = Date.now();
+    for (const [k, v] of queuedExtrasByConv) {
+      if (now - v.at > 30 * 60 * 1000) queuedExtrasByConv.delete(k);
+    }
+    queuedExtrasByConv.set(`${id}\0${String(text).trim()}`, { attachments, mentions, at: now });
+  }
 }
 function randomUUID() { return globalThis.crypto.randomUUID(); }
 
@@ -2715,8 +2734,10 @@ async function dl(){
           if (!String(b.text || '').trim()) return send(res, 400, { error: '内容为空' });
           let delivery = String(b.delivery || '');
           if (!delivery) {
-            const cur = (await listConversations()).find(x => x.id === id);
-            if (cur && cur.status !== 'idle') delivery = 'queue';
+            try {
+              const cur = (await listConversations()).find(x => x.id === id);
+              if (cur && cur.status !== 'idle') delivery = 'queue';
+            } catch {}
           }
           await sendMessage(id, String(b.text), String(b.model || ''), b.attachments, b.mentions, delivery);
           push({ type: 'changed', ids: [id] });
@@ -2726,6 +2747,9 @@ async function dl(){
         if (action === 'sendQueued') {
           const mid = String(b.messageId || '');
           const text = String(b.text || '');
+          const qKey = `${id}\0${text.trim()}`;
+          const extra = queuedExtrasByConv.get(qKey);
+          if (extra) queuedExtrasByConv.delete(qKey);
           if (mid) {
             try { await rpc('DeleteAgentMessage', { recipient: id, messageId: mid }); }
             catch (e) {
@@ -2736,7 +2760,9 @@ async function dl(){
               throw e;
             }
           }
-          if (text.trim()) await sendMessage(id, text, String(b.model || ''), [], [], 'now');
+          if (text.trim() || extra?.attachments?.length) {
+            await sendMessage(id, text, String(b.model || ''), extra?.attachments || [], extra?.mentions || [], 'now');
+          }
           push({ type: 'changed', ids: [id] });
           return send(res, 200, { ok: true });
         }
