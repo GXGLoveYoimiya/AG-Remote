@@ -301,11 +301,11 @@ fun OverviewSheet(
                     }
                 }
             } else if (d is OverviewDetail.Plugins) {
-                Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)) {
+                Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars).sheetFlingGuard()) {
                     CustomizationsScreen(vm, onBack = onDetailBack)
                 }
             } else if (d is OverviewDetail.Subagent) {
-                Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)) {
+                Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars).sheetFlingGuard()) {
                     ChatScreen(vm, onMenu = {}, nested = true, onOpenCustomizations = { detail = OverviewDetail.Plugins })
                 }
             } else {

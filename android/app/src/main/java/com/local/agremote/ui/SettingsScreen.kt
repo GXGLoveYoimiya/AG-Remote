@@ -296,16 +296,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                 )
                 // 列表滑到底后剩下的上滑不交给面板，否则面板会被往上拖、来回抽动（往下拉照常能关闭面板）
-                val noSheetUp = remember {
-                    object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                        override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
-                            source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
-                            if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.geometry.Offset.Zero
-                        override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
-                            if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.unit.Velocity.Zero
-                    }
-                }
-                Column(Modifier.nestedScroll(noSheetUp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.sheetFlingGuard().verticalScroll(rememberScrollState())) {
                     APP_LANGUAGES.forEachIndexed { idx, item ->
                         if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                         val selected = langCode == item.code
@@ -616,16 +607,7 @@ fun UsageSheet(vm: com.local.agremote.AppViewModel, onClose: () -> Unit) {
             Text(tr("用量"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = { vm.loadAccount() }, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Rounded.Refresh, tr("刷新")) }
         }
-        val noSheetUp = remember {
-            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
-                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
-                    if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.geometry.Offset.Zero
-                override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
-                    if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.unit.Velocity.Zero
-            }
-        }
-        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.88f).nestedScroll(noSheetUp).navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.88f).sheetFlingGuard().navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             usageItems(vm, account)
         }

@@ -252,18 +252,9 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                 }
             }
             val numW = (lines.size.toString().length * 10 + 6).dp
-            val codeNoSheetUp = remember {
-                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
-                        source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
-                        if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.geometry.Offset.Zero
-                    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
-                        if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.unit.Velocity.Zero
-                }
-            }
             SelectionContainer {
                 Column(
-                    Modifier.fillMaxWidth().fillMaxHeight(0.88f).navigationBarsPadding().nestedScroll(codeNoSheetUp).verticalScroll(rememberScrollState())
+                    Modifier.fillMaxWidth().fillMaxHeight(0.88f).navigationBarsPadding().sheetFlingGuard().verticalScroll(rememberScrollState())
                         .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

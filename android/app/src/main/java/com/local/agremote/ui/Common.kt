@@ -157,3 +157,16 @@ fun Modifier.noSheetOverscroll(): Modifier {
     }
     return this.nestedScroll(conn).graphicsLayer { translationY = offset.value }
 }
+
+/** 弹窗里的列表：甩到顶/底剩下的惯性不交给弹窗（弹窗不跳动），往上拉也不拖弹窗；只有手指主动往下拉到顶才拖动弹窗。 */
+fun Modifier.sheetFlingGuard(): Modifier = this.nestedScroll(SheetFlingGuard)
+
+private object SheetFlingGuard : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                              source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
+        if (available.y < 0 || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) available.copy(x = 0f)
+        else androidx.compose.ui.geometry.Offset.Zero
+    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity) = androidx.compose.ui.unit.Velocity.Zero
+    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
+        available.copy(x = 0f)
+}
