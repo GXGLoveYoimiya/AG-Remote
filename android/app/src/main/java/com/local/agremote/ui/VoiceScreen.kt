@@ -176,6 +176,15 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
             val x = x0.copy(text = x0.text.trimStart('。', '，', '、', '.', ',', ' '))
             if (x.text.isBlank()) return@forEach
             val last = merged.lastOrNull()
+            // 电脑的识别有时会把你上一句末尾的话在下一句开头再识别一遍（中间隔着 AI 的回答也会）：去掉重复的开头
+            if (x.user && !(last?.user ?: true)) {
+                val prevUser = merged.lastOrNull { it.user && !it.lost }
+                if (prevUser != null && !x.lost) {
+                    val rest = com.local.agremote.dropVoiceOverlap(prevUser.text, x.text)
+                    if (rest.isBlank()) return@forEach
+                    if (rest != x.text) { merged += x.copy(text = rest); return@forEach }
+                }
+            }
             if (last != null && last.user && x.user) {
                 val add = com.local.agremote.dropVoiceOverlap(last.text, x.text)
                 if (last.lost || x.lost) merged += x
