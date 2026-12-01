@@ -3103,10 +3103,11 @@ function voiceLogEvents(id) {
     try { readSync(fd, buf, 0, len, size - len); } finally { closeSync(fd); }
     const year = new Date().getFullYear();
     const out = [];
-    const re = /I(\d\d)(\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*[^\n]*?event (voice_asr_fallback|voice_barge_in) map\[conversation_id:([0-9a-f-]{36})/g;
+    const re = /I(\d\d)(\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*[^\n]*?event (voice_asr_fallback|voice_barge_in) map\[conversation_id:([0-9a-f-]{36})([^\n]*)/g;
     for (const m of buf.toString('utf8').matchAll(re)) {
       if (m[5] !== id) continue;
-      out.push({ t: new Date(`${year}-${m[1]}-${m[2]}T${m[3]}`).getTime(), kind: m[4] }); // 日志是本地时间
+      const heard = Number((m[6].match(/talker_heard_chars:(\d+)/) || [])[1] || 0); // AI 实际听到的内容的字节数
+      out.push({ t: new Date(`${year}-${m[1]}-${m[2]}T${m[3]}`).getTime(), kind: m[4], heard }); // 日志是本地时间
     }
     return out;
   } catch { return null; }
@@ -3123,11 +3124,15 @@ async function getVoiceChats(id) {
     // 补记的那句：日志里的 voice_asr_fallback 事件会在补记后几秒内写出，对应它之前最近的一句你的话
     const lateTimes = new Set();
     if (ev) for (const e of ev.filter(x => x.kind === 'voice_asr_fallback')) {
-      let best = null;
+      // 事件比补记的文字晚几秒到十几秒才写；优先找字节数和“AI 听到的内容”一致的那句，找不到再取之前最近的一句
+      let best = null, bestScore = Infinity;
       for (const c of j.chats || []) for (const l of c.lines || []) {
         if (l.role !== 'ROLE_USER') continue;
         const t = Date.parse(l.time || '');
-        if (t <= e.t + 1000 && e.t - t < 6000 && (!best || t > best)) best = t;
+        if (t > e.t + 1000 || e.t - t > 20000) continue;
+        const diff = e.heard ? Math.abs(Buffer.byteLength(String(l.text || '').trim()) - e.heard) : 0;
+        const score = (diff <= 8 ? 0 : 100000) + (e.t - t); // 字节数对得上的优先，其次时间最近
+        if (score < bestScore) { bestScore = score; best = t; }
       }
       if (best) lateTimes.add(best);
     }

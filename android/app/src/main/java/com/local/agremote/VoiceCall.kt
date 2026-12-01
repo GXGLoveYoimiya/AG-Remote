@@ -34,7 +34,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     /** at：这句话最早出现的时间（你开始说 / AI 开始说），用来排序 */
     data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false, val at: Long = System.currentTimeMillis(),
                     val seen: Long = System.currentTimeMillis(), // seen：手机收到这句文字的时间（和电脑记录的“转成文字”时间对应）
-                    val hist: List<Pair<Long, String>> = emptyList()) // 这句文字随时间的变化（用来找出 AI 回答前才冒出来、后来被改正的那段）
+                    val hist: List<Pair<Long, String>> = emptyList(), // 这句文字随时间的变化
+                    val late: Boolean = false) // 补记的：AI 还在说、你没打断它时收到的你的话（AI 先听到了才回答，文字晚到）
 
     private val _phase = MutableStateFlow(Phase.Connecting); val phase = _phase.asStateFlow()
     private val _lines = MutableStateFlow<List<Line>>(emptyList()); val lines = _lines.asStateFlow()
@@ -295,7 +296,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                 val s = Pb.parse(f.bytes)
                 upsertUser(seqBase + Pb.int(s, 2), Pb.str(s, 1).trim(), Pb.int(s, 3) != 0)
             }
-            9 -> { playQueue.clear(); track?.let { runCatching { it.pause(); it.flush(); it.play() } } } // clear_audio：被打断
+            9 -> { lastClearAt = System.currentTimeMillis(); playQueue.clear(); track?.let { runCatching { it.pause(); it.flush(); it.play() } } } // clear_audio：被打断
         }
     }
 
@@ -312,6 +313,15 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     @Volatile private var lastVoiceAt = 0L
 
     @Volatile private var lastAssignedOnset = 0L
+    @Volatile private var lastClearAt = 0L
+    @Volatile private var lastAiLineAt = 0L
+
+    /** AI 正在说话（声音还在播 / 刚收到它的文字），而且你没有打断它 */
+    private fun aiStillTalking(): Boolean {
+        val now = System.currentTimeMillis()
+        val talking = playQueue.isNotEmpty() || _aiLevel.value > 0.02f || now - lastAiAt < 1500
+        return talking && lastAiLineAt > 0 && lastClearAt < lastAiLineAt
+    }
 
     /** 新的一句话：用它出现之前最近的一次“开始说话”（30 秒内、且没被上一句用过），没有就用现在。
      *  不用“最早的一次”：开头有一次杂音被当成开口时，后面每句都会错位到前一次 */
@@ -331,7 +341,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
         _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */,
-            hist = (cur[i].hist + (System.currentTimeMillis() to text)).takeLast(60)) } else cur + Line(true, seq, text, interim, hist = listOf(System.currentTimeMillis() to text), at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
+            hist = (cur[i].hist + (System.currentTimeMillis() to text)).takeLast(60)) } else cur + Line(true, seq, text, interim, hist = listOf(System.currentTimeMillis() to text), late = !interim && aiStillTalking(), at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */
@@ -343,7 +353,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         val cur = _lines.value
         val last = cur.lastOrNull()
         _lines.value = if (last != null && !last.user && last.seq == seq) cur.dropLast(1) + last.copy(text = last.text + text)
-        else cur + Line(false, seq, text.trimStart(), at = (System.currentTimeMillis() + queuedMs()).also { android.util.Log.i("AGVoice", "ai new seq=$seq at=$it queued=${queuedMs()} $text") })
+        else cur + Line(false, seq, text.trimStart(), at = (System.currentTimeMillis() + queuedMs()).also { lastAiLineAt = System.currentTimeMillis() }.also { android.util.Log.i("AGVoice", "ai new seq=$seq at=$it queued=${queuedMs()} $text") })
     }
 
     private fun micAudio(pcm: ByteArray, n: Int): ByteString {

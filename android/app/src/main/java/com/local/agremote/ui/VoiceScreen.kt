@@ -163,7 +163,14 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         val rec = recorded ?: emptyList()
         val out = rec.mapIndexed { i, l -> VoiceCall.Line(l.user, -1 - i, l.text) }.toMutableList()
         val tail = liveFinals.filter { it.seen > recordedUntil + 1000 }.sortedBy { it.seen }
-        tail.forEach { l -> out += if (l.user) l.copy(interim = true) else l }
+        tail.forEach { l ->
+            if (l.user && l.late) {
+                // 补记的：AI 先听到才回答的，放回它前面你的那个气泡（没有就插在那句回答前面）
+                val ai = out.indexOfLast { !it.user }
+                if (ai >= 0) { out.add(ai, l.copy(interim = false)); return@forEach }
+            }
+            out += if (l.user) l.copy(interim = true) else l
+        }
         val merged = mutableListOf<VoiceCall.Line>()
         out.forEach { x0 ->
             val x = x0.copy(text = x0.text.trimStart('。', '，', '、', '.', ',', ' '))
