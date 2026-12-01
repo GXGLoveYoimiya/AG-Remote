@@ -137,6 +137,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     }
     val voiceConv = callConv ?: newConv ?: chatNow.id
     var recorded by remember { mutableStateOf<List<com.local.agremote.VoiceLine>?>(null) }
+    var recordedUntil by remember { mutableStateOf(0L) } // 电脑最后一条记录的时间：之后手机才收到的才补在后面
     LaunchedEffect(voiceConv, newConv, phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed) {
         val stop = phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed
         val since = call.startedAt.value - 10_000
@@ -145,49 +146,34 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
             for (id in listOfNotNull(newConv, callConv, chatNow.id).distinct()) {
                 val chats = vm.loadVoiceChats(id) ?: continue
                 val mine = chats.filter { c -> runCatching { java.time.Instant.parse(c.startedAt).toEpochMilli() >= since }.getOrDefault(false) }
-                if (mine.isNotEmpty()) { recorded = com.local.agremote.tidyVoiceLines(dropCorrected(mine.flatMap { it.lines }, call.lines.value)); break }
+                if (mine.isNotEmpty()) {
+                    val all = mine.flatMap { it.lines }
+                    recorded = com.local.agremote.tidyVoiceLines(all)
+                    recordedUntil = all.maxOfOrNull { l -> runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrDefault(0L) } ?: 0L
+                    break
+                }
             }
             if (stop) break
             kotlinx.coroutines.delay(1500)
         }
     }
-    val finals = remember(liveFinals, recorded) {
-        val rec = recorded ?: emptyList() // 还没读到电脑记录：全部按开口/播放时间排，同样合并气泡
-        fun norm(t: String) = t.filter { it.isLetterOrDigit() }
-        val recNorm = rec.map { it.user to norm(it.text) }
-        // 排序时间：电脑记录的是“识别完成”的时刻，AI 回得慢时你后说的话会被记到回复后面；
-        // 所以你的话改用手机上开始听到这句的时间，顺序和实际说话的先后一致
-        fun recAt(t: String) = runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
-        // 电脑已记下的部分：直接用整理后的电脑记录顺序（和关掉语音后对话里看到的一致）
-        val out = rec.mapIndexed { i, l -> VoiceCall.Line(l.user, -1 - i, l.text, at = Long.MIN_VALUE + i) }.toMutableList()
-        // 最后一句 AI 回答在手机上开始播放的时间（用于判断后识别出来的话是不是在它之前说的）
-        val lastAiIdx = out.indexOfLast { !it.user }
-        val lastAiAt = out.getOrNull(lastAiIdx)?.let { a -> liveFinals.lastOrNull { !it.user && norm(it.text).let { x -> x.isNotEmpty() && (norm(a.text).contains(x) || x.contains(norm(a.text))) } }?.at }
-        val tail = mutableListOf<VoiceCall.Line>()
-        liveFinals.forEach { l ->
-            val n = norm(l.text)
-            val saved = n.isEmpty() || recNorm.any { (u, r) -> u == l.user && r.isNotEmpty() && (r.contains(n) || n.contains(r)) }
-            if (saved) return@forEach
-            // 你在 AI 开口之前说的、但识别晚了的话：直接并进 AI 回答前面你的那个气泡，不单独出一个、也不跳来跳去
-            // 判断方法和电脑记录相同：在 AI 那句还没说完时就收到了文字，才算是在它之前说的
-            if (l.user && lastAiAt != null && l.seen < lastAiAt + com.local.agremote.voiceSpeakMs(out[lastAiIdx].text) && lastAiIdx > 0 && out[lastAiIdx - 1].user) {
-                val u = out[lastAiIdx - 1]
-                out[lastAiIdx - 1] = u.copy(text = u.text.trimEnd() + " " + l.text.trimStart())
-            } else tail += l.copy(interim = l.user) // 电脑还没收到的：标成发送中
-        }
-        // 电脑记录在前（保持顺序），还没记下的按开口/播放时间接在后面；你连着说、中间 AI 没插话的，合成一个气泡
+    // 显示规则（只此一条）：电脑已记下的，完全按电脑记录（整理后）显示；
+    // 电脑最后一条记录之后手机才收到的，按收到先后接在最后（你的话灰色，电脑记下或 AI 回答后变黑）。
+    val finals = remember(liveFinals, recorded, recordedUntil) {
+        val rec = recorded ?: emptyList()
+        val out = rec.mapIndexed { i, l -> VoiceCall.Line(l.user, -1 - i, l.text) }.toMutableList()
+        val tail = liveFinals.filter { it.seen > recordedUntil + 1000 }.sortedBy { it.seen }
+        tail.forEach { l -> out += if (l.user) l.copy(interim = true) else l }
         val merged = mutableListOf<VoiceCall.Line>()
-        // 还没记下的：AI 按开始播放的时间，你的话按收到文字的时间（AI 说话时听不准你何时开口，不再用开口时间）
-        (out + tail.sortedBy { if (it.user) it.seen else it.at }).forEach { x ->
+        out.forEach { x0 ->
+            val x = x0.copy(text = x0.text.trimStart('。', '，', '、', '.', ',', ' '))
+            if (x.text.isBlank()) return@forEach
             val last = merged.lastOrNull()
-            // 你的话：开头和你上一句结尾重复的部分去掉（同一句被识别两次）
-            val prevU = merged.lastOrNull { it.user }?.text
-            val xx = if (x.user && prevU != null) x.copy(text = com.local.agremote.dropVoiceOverlap(prevU, x.text)) else x
-            if (xx.user && xx.text.isBlank()) return@forEach
-            if (last != null && last.user && xx.user) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + xx.text.trimStart(), interim = last.interim && xx.interim)
-            else merged += xx
+            if (last != null && last.user && x.user) {
+                val add = com.local.agremote.dropVoiceOverlap(last.text, x.text)
+                if (add.isNotBlank()) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + add.trimStart(), interim = last.interim && x.interim)
+            } else merged += x
         }
-        // AI 已经回了你的话：你之前那几句一定送到了，不再显示成灰色“发送中”
         val lastAi = merged.indexOfLast { !it.user }
         merged.mapIndexed { k, x -> if (x.user && x.interim && k < lastAi) x.copy(interim = false) else x }
     }
@@ -499,36 +485,3 @@ fun VoiceSettingsCard(vm: AppViewModel) {
     }
 }
 
-/**
- * 你补说的一句先被识别错、电脑随后又按 AI 实际听到的内容补记了改正版时，
- * 电脑记录里错的那段还留在前一句末尾。用手机记下的文字出现时间找出它：
- * 在 AI 回答前几秒才冒出来的那段就是被改正的那句，去掉它，只留改正后的版本。
- * 完全没识别出来（前一句末尾没有新冒出的内容）时什么都不删。
- */
-private fun dropCorrected(lines: List<com.local.agremote.VoiceLine>, live: List<VoiceCall.Line>): List<com.local.agremote.VoiceLine> {
-    fun n(x: String) = x.filter { it.isLetterOrDigit() }
-    fun t(l: com.local.agremote.VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
-    fun sents(x: String) = Regex("[^。！？!?.]+[。！？!?.]*").findAll(x).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
-    val out = lines.toMutableList()
-    for (i in 2 until out.size) {
-        val late = out[i]; val ai = out[i - 1]; val prev = out[i - 2]
-        val ta = t(ai); val tl = t(late)
-        // 补记的改正版：记在 AI 那句还没说完时
-        if (!late.user || ai.user || !prev.user || ta == null || tl == null) continue
-        if (!com.local.agremote.isLateVoiceLine(late, ai)) continue
-        // 手机上对应前一句的那条，以及 AI 这句开始的时间
-        val np = n(prev.text)
-        val lp = live.lastOrNull { it.user && n(it.text).let { x -> x.isNotEmpty() && (np.contains(x) || x.contains(np)) } } ?: continue
-        val aiLive = live.firstOrNull { !it.user && n(it.text).let { x -> x.isNotEmpty() && (n(ai.text).contains(x) || x.contains(n(ai.text))) } } ?: continue
-        val before = lp.hist.lastOrNull { it.first < aiLive.seen - 3000 }?.second ?: continue
-        // AI 回答前 3 秒内才新冒出来的句子
-        val nb = n(before)
-        val fresh = sents(lp.text).filter { !nb.contains(n(it)) }
-        if (fresh.isEmpty()) continue
-        val ps = sents(prev.text).toMutableList()
-        var k = 0
-        while (k < fresh.size && ps.size > 1 && n(ps.last()) == n(fresh[fresh.size - 1 - k])) { ps.removeAt(ps.size - 1); k++ }
-        if (k > 0) out[i - 2] = prev.copy(text = ps.joinToString(" "))
-    }
-    return out
-}
