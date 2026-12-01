@@ -130,22 +130,22 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     // 没带对话发起时电脑会新建一个：向电脑要它的 ID（否则读不到电脑保存的记录）
     var newConv by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(callConv) {
-        if (callConv == null) repeat(10) { // 电脑告诉我们的“这次通话所在的对话”最准，手机当前停着的对话不一定是它
+        repeat(10) { // 电脑告诉我们的“这次通话所在的对话”最准，手机当前停着的对话不一定是它
             kotlinx.coroutines.delay(1500)
             vm.voiceLastConv()?.let { newConv = it; return@LaunchedEffect }
         }
     }
     val voiceConv = callConv ?: newConv ?: chatNow.id
     var recorded by remember { mutableStateOf<List<com.local.agremote.VoiceLine>?>(null) }
-    LaunchedEffect(voiceConv, phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed) {
-        val id = voiceConv ?: return@LaunchedEffect
+    LaunchedEffect(voiceConv, newConv, phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed) {
         val stop = phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed
+        val since = call.startedAt.value - 10_000
         while (true) {
-            vm.loadVoiceChats(id)?.let { chats ->
-                // 这次通话期间的所有语音记录（自动重连会在电脑上开新的一段），接在一起显示
-                val since = call.startedAt.value - 10_000
+            // 几个来源都试一下，用能查到“这次通话期间”记录的那个（通话自带的 ID 有时不是对话 ID）
+            for (id in listOfNotNull(newConv, callConv, chatNow.id).distinct()) {
+                val chats = vm.loadVoiceChats(id) ?: continue
                 val mine = chats.filter { c -> runCatching { java.time.Instant.parse(c.startedAt).toEpochMilli() >= since }.getOrDefault(false) }
-                if (mine.isNotEmpty()) recorded = com.local.agremote.tidyVoiceLines(mine.flatMap { it.lines })
+                if (mine.isNotEmpty()) { recorded = com.local.agremote.tidyVoiceLines(mine.flatMap { it.lines }); break }
             }
             if (stop) break
             kotlinx.coroutines.delay(1500)
@@ -187,7 +187,9 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
             if (last != null && last.user && xx.user) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + xx.text.trimStart(), interim = last.interim && xx.interim)
             else merged += xx
         }
-        merged
+        // AI 已经回了你的话：你之前那几句一定送到了，不再显示成灰色“发送中”
+        val lastAi = merged.indexOfLast { !it.user }
+        merged.mapIndexed { k, x -> if (x.user && x.interim && k < lastAi) x.copy(interim = false) else x }
     }
     val hint by call.hint.collectAsState()
     val interim = lines.lastOrNull { it.user && it.interim }?.text ?: hint?.let { tr(it) }
