@@ -250,7 +250,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     if (playing && lv > 0.6f) gateUntil = now + 800
                     val pass = !playing || now < gateUntil
                     if (lv > 0.3f && pass) { // AI 外放时的回声不算你开口
-                        if (now - lastVoiceAt > 800) synchronized(speechOnsets) { android.util.Log.i("AGVoice", "onset $now lv=$lv"); speechOnsets.addLast(now); while (speechOnsets.size > 20) speechOnsets.removeFirst() }
+                        if (now - lastVoiceAt > 800) synchronized(speechOnsets) { speechOnsets.addLast(now); while (speechOnsets.size > 20) speechOnsets.removeFirst() }
                         lastVoiceAt = now
                     }
                     ws?.send(micAudio(if (open && pass) frame else silence, n))
@@ -389,7 +389,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                 }
             }
         }
-        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */) } else cur + Line(true, seq, text, interim, late = !interim && aiStillTalking() && peekOnset() < lastAiLineAt /* 开口在 AI 这句之后的不算补记 */, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
+        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */) } else cur + Line(true, seq, text, interim, late = !interim && aiStillTalking() && peekOnset() < lastAiLineAt /* 开口在 AI 这句之后的不算补记 */, at = takeOnset())
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */
@@ -404,7 +404,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
             else cur0.map { if (it.user && it.interim && !it.lost) it.copy(interim = false) else it }
         val last = cur.lastOrNull()
         _lines.value = if (last != null && !last.user && last.seq == seq) cur.dropLast(1) + last.copy(text = last.text + text)
-        else cur + Line(false, seq, text.trimStart(), at = (System.currentTimeMillis() + queuedMs()).also { lastAiLineAt = System.currentTimeMillis() }.also { android.util.Log.i("AGVoice", "ai new seq=$seq at=$it queued=${queuedMs()} $text") })
+        else cur + Line(false, seq, text.trimStart(), at = (System.currentTimeMillis() + queuedMs()).also { lastAiLineAt = System.currentTimeMillis() })
     }
 
     private fun micAudio(pcm: ByteArray, n: Int): ByteString {
