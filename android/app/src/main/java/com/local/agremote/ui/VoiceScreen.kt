@@ -178,11 +178,12 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
             val last = merged.lastOrNull()
             if (last != null && last.user && x.user) {
                 val add = com.local.agremote.dropVoiceOverlap(last.text, x.text)
-                if (add.isNotBlank()) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + add.trimStart(), interim = last.interim && x.interim)
+                if (last.lost || x.lost) merged += x
+                else if (add.isNotBlank()) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + add.trimStart(), interim = last.interim && x.interim)
             } else merged += x
         }
         val lastAi = merged.indexOfLast { !it.user }
-        merged.mapIndexed { k, x -> if (x.user && x.interim && k < lastAi) x.copy(interim = false) else x }
+        merged.mapIndexed { k, x -> if (x.user && x.interim && !x.lost && k < lastAi) x.copy(interim = false) else x }
     }
     val hint by call.hint.collectAsState()
     val interim = lines.lastOrNull { it.user && it.interim }?.text ?: hint?.let { tr(it) }

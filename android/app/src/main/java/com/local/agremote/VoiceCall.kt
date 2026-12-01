@@ -35,7 +35,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false, val at: Long = System.currentTimeMillis(),
                     val seen: Long = System.currentTimeMillis(), // seen：手机收到这句文字的时间（和电脑记录的“转成文字”时间对应）
                     val hist: List<Pair<Long, String>> = emptyList(), // 这句文字随时间的变化
-                    val late: Boolean = false) // 补记的：AI 还在说、你没打断它时收到的你的话（AI 先听到了才回答，文字晚到）
+                    val late: Boolean = false, // 补记的
+                    val lost: Boolean = false) // 识别出来了但电脑一直没确认、没发给 AI（识别卡住后换了会话）：一直显示成灰色。原注释： 补记的：AI 还在说、你没打断它时收到的你的话（AI 先听到了才回答，文字晚到）
 
     private val _phase = MutableStateFlow(Phase.Connecting); val phase = _phase.asStateFlow()
     private val _lines = MutableStateFlow<List<Line>>(emptyList()); val lines = _lines.asStateFlow()
@@ -124,18 +125,19 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     }
 
     /** 语音识别偶尔会卡住：给了临时文字却一直不给最终结果，AI 就一直不回。
-     *  你停下来 4 秒仍没结果、AI 也没动静，就换一个新的语音会话（同一个对话），不做任何提示 */
+     *  你停下来 10 秒仍没结果、AI 也没动静（先给电脑自己补救的时间），就换一个新的语音会话（同一个对话），不做任何提示 */
     private fun startWatchdog() {
         Thread {
             while (running) {
                 Thread.sleep(1000)
                 val now = System.currentTimeMillis()
-                val stuck = lastInterimAt > 0 && now - lastInterimAt > 4000 && now - lastVoiceAt > 4000 &&
+                val stuck = lastInterimAt > 0 && now - lastInterimAt > 10_000 && now - lastVoiceAt > 10_000 &&
                     lastAiAt < lastInterimAt && now - lastReconnectAt > 10_000 && _phase.value == Phase.Listening
                 if (running && stuck) {
                     lastInterimAt = 0
                     lastReconnectAt = now
-                    _lines.value = _lines.value.filterNot { it.user && it.interim }
+                    // 卡住的那句不删：留成灰色气泡，表示识别出来了但没发出去
+                    _lines.value = _lines.value.map { if (it.user && it.interim) it.copy(interim = false, lost = true, seen = now) else it }
                     val old = ws
                     openSocket()
                     runCatching { old?.cancel() }
