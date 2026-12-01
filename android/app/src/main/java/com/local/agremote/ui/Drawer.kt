@@ -157,8 +157,8 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 80.dp)) {
             item {
                 DrawerRow(Icons.Outlined.Inventory2, tr("项目")) { onOpen("projects") }
-                DrawerRow(Icons.Rounded.Extension, tr("自定义")) { onOpen("customizations") }
                 DrawerRow(Icons.Rounded.Schedule, tr("自动化")) { onOpen("automations") }
+                DrawerRow(Icons.Rounded.Extension, tr("自定义扩展")) { onOpen("customizations") }
             }
             // 历史会话（全部对话，项目里的也在；按项目看在“项目”页）
             item {

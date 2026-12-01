@@ -353,7 +353,7 @@ private fun OverviewDetailContent(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "关闭") }
+            Spacer(Modifier.width(48.dp)) // 右上角不放关闭按钮，标题保持居中
         }
             when (detail) {
                 OverviewDetail.Review -> {
