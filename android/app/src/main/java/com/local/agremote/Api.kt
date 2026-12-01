@@ -253,6 +253,13 @@ class Prefs(ctx: Context) {
     var notify: Boolean
         get() = sp.getBoolean("notify", true)
         set(v) = sp.edit().putBoolean("notify", v).apply()
+    /** 分项推送：需要你确认 / agent 完成（默认都开）。 */
+    var notifyWaiting: Boolean
+        get() = sp.getBoolean("notify_waiting", true)
+        set(v) = sp.edit().putBoolean("notify_waiting", v).apply()
+    var notifyDone: Boolean
+        get() = sp.getBoolean("notify_done", true)
+        set(v) = sp.edit().putBoolean("notify_done", v).apply()
     var i18nJson: String
         get() = sp.getString("i18n_json", "{}") ?: "{}"
         set(v) = sp.edit().putString("i18n_json", v).apply()

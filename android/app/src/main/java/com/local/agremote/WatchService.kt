@@ -115,6 +115,7 @@ class WatchService : Service() {
 
     private fun notifyConv(c: Conversation, text: String, important: Boolean) {
         if (AppState.foreground) return // App 在前台就不打扰
+        if (if (important) !prefs.notifyWaiting else !prefs.notifyDone) return // 设置里关掉了这一类
         val id = c.id.hashCode()
         val appName = getString(R.string.app_name)
         val title = if (c.title.isNotBlank()) "$appName · ${c.title}" else appName

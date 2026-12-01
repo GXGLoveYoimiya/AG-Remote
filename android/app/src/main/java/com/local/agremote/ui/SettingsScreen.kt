@@ -471,6 +471,28 @@ private fun NotifySettings(vm: AppViewModel) {
                 }
             }
         }
+        // 具体推送哪些内容：直接在 App 里开关，不用进系统设置
+        if (on) {
+            var waiting by remember { mutableStateOf(vm.prefs.notifyWaiting) }
+            var done by remember { mutableStateOf(vm.prefs.notifyDone) }
+            SectionLabel(tr("通知内容"))
+            CardGroup {
+                ListRow(tr("需要你确认"), desc = tr("agent 停下来等你批准时提醒"),
+                    end = RowEnd.Toggle(waiting) { waiting = it; vm.prefs.notifyWaiting = it })
+                CardDivider(indent = false)
+                ListRow(tr("agent 完成"), desc = tr("对话运行结束时推送最后的回复"),
+                    end = RowEnd.Toggle(done) { done = it; vm.prefs.notifyDone = it })
+                CardDivider(indent = false)
+                ListRow(tr("后台连接"), desc = tr("保持和电脑连接的常驻通知，点此在系统设置里隐藏")) {
+                    runCatching {
+                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, com.local.agremote.WatchService.CH_SERVICE)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+        }
         Text(tr("为了锁屏后也能收到，请在系统设置里把本 App 的省电策略设为“无限制”，并允许自启动。"), Modifier.padding(horizontal = 6.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
