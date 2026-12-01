@@ -187,18 +187,16 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     val hint by call.hint.collectAsState()
     val interim = lines.lastOrNull { it.user }?.takeIf { it.interim }?.text // 只显示你最新的那句，已经有更新的话就不再显示旧的 ?: hint?.let { tr(it) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    // 状态栏图标颜色跟着通话界面的深浅走（浅色背景用深色图标），离开时恢复原样
-    val barView = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(dark) {
-        val win = (barView.context as? android.app.Activity)?.window
-        val ctl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, barView) }
-        val oldS = ctl?.isAppearanceLightStatusBars; val oldN = ctl?.isAppearanceLightNavigationBars
-        ctl?.isAppearanceLightStatusBars = !dark; ctl?.isAppearanceLightNavigationBars = !dark
-        onDispose { if (ctl != null) { oldS?.let { ctl.isAppearanceLightStatusBars = it }; oldN?.let { ctl.isAppearanceLightNavigationBars = it } } }
-    }
-
     Dialog(onDismissRequest = { vm.endVoiceCall() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
+        // 通话界面是单独的窗口：它自己的状态栏/导航栏图标颜色要跟着界面深浅设（浅色背景用深色图标）
+        val barView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            val win = (barView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (win != null) androidx.core.view.WindowCompat.getInsetsController(win, barView).apply {
+                isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark
+            }
+        }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             BottomGlow(level = if (aiSpeaking) ai else mic, warm = aiSpeaking, active = !ended && !connecting, dark = dark)
 
