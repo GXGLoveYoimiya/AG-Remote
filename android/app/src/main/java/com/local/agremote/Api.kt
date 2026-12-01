@@ -117,9 +117,33 @@ data class VoiceChatRec(val startedAt: String, val stoppedAt: String, val lines:
 /** 估算 AI 把这句话说完要多久：中文每字约 0.23 秒，其它字符每个约 0.065 秒 */
 fun voiceSpeakMs(text: String): Long = text.sumOf { c -> if (c.code in 0x3400..0x9FFF) 230L else if (c.isWhitespace()) 0L else 65L }
 
+/** 拆成句子（保留标点） */
+private fun voiceSentences(t: String): List<String> =
+    Regex("[^。！？!?.]+[。！？!?.]*").findAll(t).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
+
+/** cur 开头那几句如果就是 prev 结尾那几句（电脑记录偶尔会把同一句记两次），去掉重复的部分 */
+fun dropVoiceOverlap(prev: String, cur: String): String {
+    fun n(x: String) = x.filter { it.isLetterOrDigit() }
+    val ps = voiceSentences(prev).map(::n).filter { it.isNotEmpty() }
+    val cs = voiceSentences(cur)
+    for (k in minOf(ps.size, cs.size) downTo 1) {
+        if (ps.takeLast(k) == cs.take(k).map(::n)) return cs.drop(k).joinToString(" ")
+    }
+    return cur
+}
+
 fun tidyVoiceLines(lines: List<VoiceLine>): List<VoiceLine> {
     fun t(l: VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
-    val l = lines.toMutableList()
+    // 先去掉“同一句被记了两次”：你的每句话和你上一句比，开头重复的去掉，去空了就整句不要
+    val l = mutableListOf<VoiceLine>()
+    var prevUser: String? = null
+    for (x in lines) {
+        if (x.user) {
+            val txt = prevUser?.let { dropVoiceOverlap(it, x.text) } ?: x.text
+            prevUser = x.text
+            if (txt.isNotBlank()) l += x.copy(text = txt)
+        } else l += x
+    }
     var i = 1
     while (i < l.size) {
         val cur = l[i]; val prev = l[i - 1]

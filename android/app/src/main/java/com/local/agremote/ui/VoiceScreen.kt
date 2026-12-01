@@ -180,8 +180,12 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         // 还没记下的：AI 按开始播放的时间，你的话按收到文字的时间（AI 说话时听不准你何时开口，不再用开口时间）
         (out + tail.sortedBy { if (it.user) it.seen else it.at }).forEach { x ->
             val last = merged.lastOrNull()
-            if (last != null && last.user && x.user) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + x.text.trimStart(), interim = last.interim && x.interim)
-            else merged += x
+            // 你的话：开头和你上一句结尾重复的部分去掉（同一句被识别两次）
+            val prevU = merged.lastOrNull { it.user }?.text
+            val xx = if (x.user && prevU != null) x.copy(text = com.local.agremote.dropVoiceOverlap(prevU, x.text)) else x
+            if (xx.user && xx.text.isBlank()) return@forEach
+            if (last != null && last.user && xx.user) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + xx.text.trimStart(), interim = last.interim && xx.interim)
+            else merged += xx
         }
         merged
     }
