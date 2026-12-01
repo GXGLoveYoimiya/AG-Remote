@@ -32,7 +32,8 @@ import java.util.concurrent.TimeUnit
 class VoiceCall(private val ctx: Context, private val api: Api) {
     enum class Phase { Connecting, Listening, Retrying, Ended, Failed }
     /** at：这句话最早出现的时间（你开始说 / AI 开始说），用来排序 */
-    data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false, val at: Long = System.currentTimeMillis())
+    data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false, val at: Long = System.currentTimeMillis(),
+                    val seen: Long = System.currentTimeMillis()) // seen：手机收到这句文字的时间（和电脑记录的“转成文字”时间对应）
 
     private val _phase = MutableStateFlow(Phase.Connecting); val phase = _phase.asStateFlow()
     private val _lines = MutableStateFlow<List<Line>>(emptyList()); val lines = _lines.asStateFlow()

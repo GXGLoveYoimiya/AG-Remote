@@ -169,14 +169,16 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
             val saved = n.isEmpty() || recNorm.any { (u, r) -> u == l.user && r.isNotEmpty() && (r.contains(n) || n.contains(r)) }
             if (saved) return@forEach
             // 你在 AI 开口之前说的、但识别晚了的话：直接并进 AI 回答前面你的那个气泡，不单独出一个、也不跳来跳去
-            if (l.user && lastAiAt != null && l.at < lastAiAt && lastAiIdx > 0 && out[lastAiIdx - 1].user) {
+            // 判断方法和电脑记录相同：在 AI 那句还没说完时就收到了文字，才算是在它之前说的
+            if (l.user && lastAiAt != null && l.seen < lastAiAt + com.local.agremote.voiceSpeakMs(out[lastAiIdx].text) && lastAiIdx > 0 && out[lastAiIdx - 1].user) {
                 val u = out[lastAiIdx - 1]
                 out[lastAiIdx - 1] = u.copy(text = u.text.trimEnd() + " " + l.text.trimStart())
             } else tail += l.copy(interim = l.user) // 电脑还没收到的：标成发送中
         }
         // 电脑记录在前（保持顺序），还没记下的按开口/播放时间接在后面；你连着说、中间 AI 没插话的，合成一个气泡
         val merged = mutableListOf<VoiceCall.Line>()
-        (out + tail.sortedBy { it.at }).forEach { x ->
+        // 还没记下的：AI 按开始播放的时间，你的话按收到文字的时间（AI 说话时听不准你何时开口，不再用开口时间）
+        (out + tail.sortedBy { if (it.user) it.seen else it.at }).forEach { x ->
             val last = merged.lastOrNull()
             if (last != null && last.user && x.user) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + x.text.trimStart(), interim = last.interim && x.interim)
             else merged += x

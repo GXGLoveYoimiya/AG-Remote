@@ -110,9 +110,13 @@ data class VoiceChatRec(val startedAt: String, val stoppedAt: String, val lines:
 /**
  * 整理电脑保存的语音记录（语音界面和对话里显示语音记录共用，两边顺序一致）：
  * 1. 电脑记的是“转成文字”的时间，AI 听到就先回答了，你的话可能比回答晚几秒才记下；
- *    你的一句话记在 AI 某句之后不到 3.5 秒，说明是在那句之前说的，挪到它前面。
+ *    你的一句话在 AI 那句还没说完时就记下了，说明是在它之前说的，挪到它前面；
+ *    在 AI 说完之后才记下的，是听完回答后新说的，保持在后面。
  * 2. 你连着说、中间 AI 没插话的几句，合成一个气泡。
  */
+/** 估算 AI 把这句话说完要多久：中文每字约 0.23 秒，其它字符每个约 0.065 秒 */
+fun voiceSpeakMs(text: String): Long = text.sumOf { c -> if (c.code in 0x3400..0x9FFF) 230L else if (c.isWhitespace()) 0L else 65L }
+
 fun tidyVoiceLines(lines: List<VoiceLine>): List<VoiceLine> {
     fun t(l: VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
     val l = lines.toMutableList()
@@ -120,7 +124,7 @@ fun tidyVoiceLines(lines: List<VoiceLine>): List<VoiceLine> {
     while (i < l.size) {
         val cur = l[i]; val prev = l[i - 1]
         val tc = t(cur); val tp = t(prev)
-        if (cur.user && !prev.user && tc != null && tp != null && tc - tp in 0..3500) {
+        if (cur.user && !prev.user && tc != null && tp != null && tc >= tp && tc < tp + voiceSpeakMs(prev.text)) {
             l[i - 1] = cur; l[i] = prev; i += 2
         } else i++
     }
