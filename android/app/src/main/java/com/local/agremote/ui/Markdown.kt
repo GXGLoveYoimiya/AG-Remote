@@ -204,11 +204,12 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
     // 代码框顶部停在原处，也不会先闪一帧被顶上去的画面（倒序列表默认会把它往上顶）
     val chatList = LocalChatListState.current
     val bodyH = remember { intArrayOf(0, 0) } // [预览高度, 源码高度]
+    val cardH = remember { intArrayOf(-1, -1) } // [当前高度, 切换前高度（-1=没在切换）]
     fun toggleSource() {
-        val d = bodyH[if (showSource) 0 else 1] - bodyH[if (showSource) 1 else 0]
+        cardH[1] = cardH[0]
         showSource = !showSource
-        if (d != 0) chatList?.dispatchRawDelta(d.toFloat())
     }
+    var fullSource by remember { mutableStateOf(false) } // 全屏里独立切换，不改对话里的代码框（否则它变高被顶出屏幕，全屏面板也跟着被关掉）
     val sourceView: @Composable () -> Unit = {
         SelectionContainer {
             Column(
@@ -219,7 +220,16 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
             }
         }
     }
-    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().onSizeChanged { sz ->
+        // 布局完成、绘制之前同步补偿滚动（dispatchRawDelta 立即重新测量），这一帧画出来的就是补偿后的位置
+        val before = cardH[1]
+        cardH[0] = sz.height
+        if (before >= 0) {
+            cardH[1] = -1
+            val d = sz.height - before
+            if (d != 0) chatList?.dispatchRawDelta(d.toFloat())
+        }
+    }) {
         Column {
             Row(
                 Modifier.fillMaxWidth().background(headBg).padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -237,7 +247,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                     Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, tr("复制"), Modifier.size(19.dp),
                         tint = if (copied) MaterialTheme.colorScheme.primary else iconTint)
                 }
-                IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = { fullSource = showSource; expanded = true }, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Rounded.OpenInFull, tr("全屏"), Modifier.size(18.dp), tint = iconTint)
                 }
             }
@@ -267,8 +277,8 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                     if (isMd) {
                         Text(
-                            if (showSource) tr("预览") else tr("源码"),
-                            Modifier.clip(RoundedCornerShape(8.dp)).clickable { showSource = !showSource }.padding(horizontal = 8.dp, vertical = 6.dp),
+                            if (fullSource) tr("预览") else tr("源码"),
+                            Modifier.clip(RoundedCornerShape(8.dp)).clickable { fullSource = !fullSource }.padding(horizontal = 8.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -288,7 +298,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                 }
             }
             val numW = (lines.size.toString().length * 10 + 6).dp
-            if (isMd && !showSource) {
+            if (isMd && !fullSource) {
                 Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).navigationBarsPadding().sheetFlingGuard().verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
                     MarkwonText(code, Modifier.fillMaxWidth(), sizeSp = 15f, onLink = onLink)
