@@ -145,13 +145,20 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         val rec = recorded ?: return@remember liveFinals
         fun norm(t: String) = t.filter { it.isLetterOrDigit() }
         val recNorm = rec.map { it.user to norm(it.text) }
-        val out = rec.mapIndexed { i, l -> VoiceCall.Line(l.user, -1 - i, l.text) }.toMutableList()
+        // 排序时间：电脑记录的是“识别完成”的时刻，AI 回得慢时你后说的话会被记到回复后面；
+        // 所以你的话改用手机上开始听到这句的时间，顺序和实际说话的先后一致
+        fun recAt(t: String) = runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
+        val out = rec.mapIndexed { i, l ->
+            val n = norm(l.text)
+            val live = if (l.user) liveFinals.firstOrNull { it.user && norm(it.text).let { x -> x.isNotEmpty() && (x.contains(n) || n.contains(x)) } } else null
+            VoiceCall.Line(l.user, -1 - i, l.text, at = minOf(recAt(l.time), live?.at ?: Long.MAX_VALUE))
+        }.toMutableList()
         liveFinals.forEach { l ->
             val n = norm(l.text)
             val saved = n.isEmpty() || recNorm.any { (u, r) -> u == l.user && r.isNotEmpty() && (r.contains(n) || n.contains(r)) }
             if (!saved) out += l.copy(interim = l.user) // 用户的这条电脑还没收到：标成发送中
         }
-        out
+        out.sortedBy { it.at }
     }
     val interim = lines.lastOrNull { it.user && it.interim }?.text
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f

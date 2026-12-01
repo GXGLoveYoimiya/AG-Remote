@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit
  */
 class VoiceCall(private val ctx: Context, private val api: Api) {
     enum class Phase { Connecting, Listening, Retrying, Ended, Failed }
-    data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false)
+    /** at：这句话最早出现的时间（你开始说 / AI 开始说），用来排序 */
+    data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false, val at: Long = System.currentTimeMillis())
 
     private val _phase = MutableStateFlow(Phase.Connecting); val phase = _phase.asStateFlow()
     private val _lines = MutableStateFlow<List<Line>>(emptyList()); val lines = _lines.asStateFlow()
@@ -239,7 +240,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         if (text.isEmpty()) return
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
-        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = Line(true, seq, text, interim) } else cur + Line(true, seq, text, interim)
+        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim)
     }
 
     private fun appendAi(seq: Int, text: String) {
