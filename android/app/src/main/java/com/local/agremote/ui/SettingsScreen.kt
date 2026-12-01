@@ -103,7 +103,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
     val hosts by vm.hosts.collectAsState()
     val activeHostId by vm.activeHostId.collectAsState()
     val currentLang = LocalAppLang.current
-    var pickLang by remember { mutableStateOf(false) }
     var addingHost by remember { mutableStateOf(false) }
     var editingHost by remember { mutableStateOf<SavedHost?>(null) }
     val scope = rememberCoroutineScope()
@@ -123,7 +122,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
     )
     val activeHost = hosts.find { it.id == activeHostId }
     val title = when (page) {
-        "usage" -> tr("用量"); "archived" -> tr("已归档的对话"); "hosts" -> tr("连接的电脑"); "voice" -> tr("实时语音")
+        "usage" -> tr("用量"); "language" -> tr("语言"); "archived" -> tr("已归档的对话"); "hosts" -> tr("连接的电脑"); "voice" -> tr("实时语音")
         "notify" -> tr("消息推送"); "link" -> tr("链接打开方式"); "theme" -> tr("主题风格与配色"); "font" -> tr("字体"); else -> tr("设置")
     }
 
@@ -133,6 +132,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
             if (page == "main") AboutMenu()
         }
     }) { pad ->
+        val startListState = androidx.compose.foundation.lazy.rememberLazyListState()
         // 进出二级页面：左右滑动过渡
         androidx.compose.animation.AnimatedContent(page, Modifier.padding(pad).fillMaxSize(), transitionSpec = {
             val fwd = targetState != startPage
@@ -142,7 +142,9 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                 (androidx.compose.animation.slideOutHorizontally(spec) { w -> if (fwd) -w / 3 else w } +
                     androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(300)))
         }, label = "settingsPage") { shownPage ->
-        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        // 一级页面的滚动位置放在外面保存：从二级页面返回时回到进入前的位置，而不是回到顶部
+        val pageListState = if (shownPage == startPage) startListState else androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().imePadding(), state = pageListState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (shownPage) {
                 "main" -> {
@@ -203,7 +205,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                             ListRow(tr("字体"), Icons.Rounded.TextFields,
                                 value = if (themeCfg.useCustomFont && themeCfg.fontName.isNotBlank()) themeCfg.fontName else tr("系统字体")) { page = "font" }
                             CardDivider()
-                            ListRow(tr("语言"), Icons.Rounded.Language, value = appLanguageDisplayName(langCode, currentLang)) { pickLang = true }
+                            ListRow(tr("语言"), Icons.Rounded.Language, value = appLanguageDisplayName(langCode, currentLang)) { page = "language" }
                         }
                     }
                     item {
@@ -217,6 +219,27 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
 
                 "usage" -> {
                     usageItems(vm, account)
+                }
+
+                "language" -> item {
+                    // 语言选择：二级页面（不再用弹出面板），选中后返回上一级
+                    CardGroup {
+                        APP_LANGUAGES.forEachIndexed { idx, item ->
+                            if (idx > 0) CardDivider(indent = false)
+                            val selected = langCode == item.code
+                            val label = if (item.code == "system") appLanguageDisplayName("system", currentLang) else item.label
+                            Row(
+                                Modifier.fillMaxWidth().clickable { vm.updateLanguage(item.code); page = startPage }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) accentText(MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurface)
+                                if (selected) Icon(Icons.Rounded.Check, null, tint = iconInk())
+                            }
+                        }
+                    }
                 }
 
                 "archived" -> {
@@ -281,48 +304,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
             confirmButton = { TextButton(onClick = { confirmUnpair = false; vm.unpair() }) { Text(tr("取消配对"), color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text(tr("取消")) } },
         )
-    }
-
-    if (pickLang) {
-        AppBottomSheet(
-            onDismissRequest = { pickLang = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) { dismiss ->
-            Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-                Text(
-                    tr("选择语言"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                )
-                // 列表滑到底后剩下的上滑不交给面板，否则面板会被往上拖、来回抽动（往下拉照常能关闭面板）
-                Column(Modifier.sheetFlingGuard().verticalScroll(rememberScrollState())) {
-                    APP_LANGUAGES.forEachIndexed { idx, item ->
-                        if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                        val selected = langCode == item.code
-                        val label = if (item.code == "system") appLanguageDisplayName("system", currentLang) else item.label
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { vm.updateLanguage(item.code); dismiss() }
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                label,
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) accentText(MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurface,
-                            )
-                            if (selected) {
-                                Icon(Icons.Rounded.Check, null, tint = iconInk())
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     if (addingHost) {

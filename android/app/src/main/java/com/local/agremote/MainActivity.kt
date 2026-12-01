@@ -182,6 +182,7 @@ private fun Root(vm: AppViewModel) {
                         "recents" -> com.local.agremote.ui.RecentsScreen(vm, onBack = { screen = "chat" }, onOpenChat = { screen = "chat" })
                         "settings" -> SettingsScreen(vm, onBack = { screen = "chat" })
                         "usage" -> SettingsScreen(vm, onBack = { screen = "chat" }, startPage = "usage")
+                        "hosts" -> SettingsScreen(vm, onBack = { screen = "chat" }, startPage = "hosts")
                         "automations" -> com.local.agremote.ui.AutomationsScreen(vm, onBack = { screen = "chat" })
                         "customizations" -> com.local.agremote.ui.CustomizationsScreen(vm, onBack = { screen = "chat" })
                         "projects" -> com.local.agremote.ui.ProjectsScreen(vm, onBack = { screen = "chat" }, onOpenChat = { screen = "chat" })

@@ -123,7 +123,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                 // 左边是当前电脑，右边紧跟连接状态（绿点）
                 if (activeHost != null) Box(Modifier.padding(end = 10.dp)) {
                     Surface(
-                        onClick = { if (hosts.size > 1) pickHostMenu = true else onOpen("settings") },
+                        onClick = { onOpen("hosts") },
                         shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
