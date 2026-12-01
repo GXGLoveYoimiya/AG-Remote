@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -120,6 +123,8 @@ private sealed interface OverviewDetail {
     data object Terminals : OverviewDetail
     data object AllTasks : OverviewDetail
     data class TaskLog(val item: BackgroundTaskItem) : OverviewDetail
+    data object Plugins : OverviewDetail
+    data class Subagent(val id: String) : OverviewDetail
 }
 
 private fun detailDepth(d: OverviewDetail?): Int = when (d) {
@@ -149,8 +154,15 @@ fun OverviewSheet(
     var detail by remember { mutableStateOf<OverviewDetail?>(null) }
     var backToAllTasks by remember { mutableStateOf(false) }
 
+    // 子代理在概览面板内打开（不关面板，避免闪烁）；回到发起概览的对话时自动退回一级
+    var subOwner by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(chat.id) {
+        if (detail is OverviewDetail.Subagent && chat.id == subOwner) { detail = null; subOwner = null }
+    }
     val onDetailBack: () -> Unit = {
-        if (detail is OverviewDetail.TaskLog && backToAllTasks) {
+        if (detail is OverviewDetail.Subagent) {
+            vm.backToParent()
+        } else if (detail is OverviewDetail.TaskLog && backToAllTasks) {
             backToAllTasks = false
             detail = OverviewDetail.AllTasks
         } else {
@@ -183,7 +195,7 @@ fun OverviewSheet(
         onDismissRequest = onClose,
         containerColor = MaterialTheme.colorScheme.surface,
         onBack = if (detail != null) onDetailBack else null,
-        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) { dismiss ->
         // 固定高度（同代码/用量面板）：一级二级切换时面板不随内容上下弹跳，上方留白
         AnimatedContent(
@@ -238,7 +250,7 @@ fun OverviewSheet(
                             detail = OverviewDetail.Terminals
                         }
                         CardDivider()
-                        ListRow(tr("插件扩展"), Icons.Rounded.Extension) { onClose(); onOpenCustomizations() }
+                        ListRow(tr("插件扩展"), Icons.Rounded.Extension) { detail = OverviewDetail.Plugins }
                     }
 
                     // 子代理
@@ -255,8 +267,9 @@ fun OverviewSheet(
                             ).joinToString(" · ")
                             ListRow(sa.role, desc = sub, end = RowEnd.Chevron,
                                 trailing = if (isRunning(sa.status)) ({ StatusDot(true) }) else null) {
-                                onClose()
-                                vm.openSubagent(sa.id, sa.role, fromOverview = true)
+                                subOwner = chatId
+                                vm.openSubagent(sa.id, sa.role, fromOverview = false)
+                                detail = OverviewDetail.Subagent(sa.id)
                             }
                         }
                     }
@@ -282,6 +295,14 @@ fun OverviewSheet(
                             detail = OverviewDetail.AllTasks
                         }
                     }
+                }
+            } else if (d is OverviewDetail.Plugins) {
+                Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)) {
+                    CustomizationsScreen(vm, onBack = onDetailBack)
+                }
+            } else if (d is OverviewDetail.Subagent) {
+                Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)) {
+                    ChatScreen(vm, onMenu = {}, onOpenCustomizations = { detail = OverviewDetail.Plugins })
                 }
             } else {
                 OverviewDetailContent(
@@ -320,6 +341,7 @@ private fun OverviewDetailContent(
         OverviewDetail.Terminals -> tr("终端命令")
         OverviewDetail.AllTasks -> "${tr("后台任务")} (${ov.backgroundTasks.size})"
         is OverviewDetail.TaskLog -> detail.item.title
+        else -> ""
     }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -581,6 +603,7 @@ private fun OverviewDetailContent(
                         }
                     }
                 }
+                else -> {}
             }
     }
 }
