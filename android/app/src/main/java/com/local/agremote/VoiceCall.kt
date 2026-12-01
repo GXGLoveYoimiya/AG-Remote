@@ -80,7 +80,12 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     @Volatile private var lastAiAt = 0L        // 最近一次收到 AI 的文字/声音
     @Volatile private var lastReconnectAt = 0L
 
+    /** 每次重连，电脑的句子编号会从 1 重新开始：加上这个偏移，避免新说的话被写进重连前同编号的旧气泡 */
+    @Volatile private var seqBase = 0
+    private var socketCount = 0
+
     private fun openSocket() {
+        if (socketCount++ > 0) seqBase += 100_000
         lateinit var me: WebSocket
         me = api.voiceSocket(_convId.value.orEmpty(), connModel, connVoice, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -284,11 +289,11 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
             }
             7 -> {                                                              // voice_transcript：AI 说的话（分段到达）
                 val s = Pb.parse(f.bytes)
-                appendAi(Pb.int(s, 2), Pb.str(s, 1))
+                appendAi(seqBase + Pb.int(s, 2), Pb.str(s, 1))
             }
             8 -> {                                                              // user_speech：识别出的你说的话
                 val s = Pb.parse(f.bytes)
-                upsertUser(Pb.int(s, 2), Pb.str(s, 1).trim(), Pb.int(s, 3) != 0)
+                upsertUser(seqBase + Pb.int(s, 2), Pb.str(s, 1).trim(), Pb.int(s, 3) != 0)
             }
             9 -> { playQueue.clear(); track?.let { runCatching { it.pause(); it.flush(); it.play() } } } // clear_audio：被打断
         }
