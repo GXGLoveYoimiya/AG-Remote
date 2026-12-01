@@ -120,7 +120,12 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         showHint("连接断开，正在重连…") // 只有真的断线才提示；识别卡住的自动恢复是无声的
         Thread {
             Thread.sleep(600L * retries)
-            if (running) { lastReconnectAt = System.currentTimeMillis(); openSocket() }
+            if (running) {
+                lastReconnectAt = System.currentTimeMillis()
+                // 旧会话里还没识别完的话不会再有结果了：留成灰色气泡，不留在识别区
+                _lines.value = _lines.value.map { if (it.user && it.interim) it.copy(interim = false, lost = true, seen = lastReconnectAt) else it }
+                openSocket()
+            }
         }.start()
     }
 
@@ -364,7 +369,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     val ns = splitSeq++
                     splits[seq0] = pre to ns
                     val now = System.currentTimeMillis()
-                    _lines.value = cur + Line(true, ns, add, interim, at = onset, hist = listOf(now to add))
+                    // 旧气泡里那部分 AI 已经回答过了，算说完了（不然它会一直留在识别区）
+                    _lines.value = cur.toMutableList().also { it[i] = cur[i].copy(interim = false) } + Line(true, ns, add, interim, at = onset, hist = listOf(now to add))
                     return
                 }
             }
