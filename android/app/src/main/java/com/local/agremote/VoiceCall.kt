@@ -385,7 +385,10 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     private fun appendAi(seq: Int, text: String) {
         if (text.isEmpty()) return
         lastAiAt = System.currentTimeMillis()
-        val cur = _lines.value
+        val cur0 = _lines.value
+        // AI 开始回答了：它之前你说的话它已经听到了，就算电脑没给出最终识别结果也算说完（不再留在识别区）
+        val cur = if (cur0.lastOrNull()?.let { !it.user && it.seq == seq } == true) cur0
+            else cur0.map { if (it.user && it.interim && !it.lost) it.copy(interim = false) else it }
         val last = cur.lastOrNull()
         _lines.value = if (last != null && !last.user && last.seq == seq) cur.dropLast(1) + last.copy(text = last.text + text)
         else cur + Line(false, seq, text.trimStart(), at = (System.currentTimeMillis() + queuedMs()).also { lastAiLineAt = System.currentTimeMillis() }.also { android.util.Log.i("AGVoice", "ai new seq=$seq at=$it queued=${queuedMs()} $text") })

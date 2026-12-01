@@ -186,7 +186,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         merged.mapIndexed { k, x -> if (x.user && x.interim && !x.lost && k < lastAi) x.copy(interim = false) else x }
     }
     val hint by call.hint.collectAsState()
-    val interim = lines.filter { it.user && it.interim }.maxByOrNull { it.hist.lastOrNull()?.first ?: it.seen }?.text // 最近在变的那句 ?: hint?.let { tr(it) }
+    val interim = lines.lastOrNull { it.user }?.takeIf { it.interim }?.text // 只显示你最新的那句，已经有更新的话就不再显示旧的 ?: hint?.let { tr(it) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Dialog(onDismissRequest = { vm.endVoiceCall() },
