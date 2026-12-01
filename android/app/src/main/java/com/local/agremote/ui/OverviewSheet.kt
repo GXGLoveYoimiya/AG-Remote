@@ -146,8 +146,14 @@ fun OverviewSheet(
     onOpenCustomizations: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val chat by vm.chat.collectAsState()
+    val liveChat by vm.chat.collectAsState()
+    // 概览始终显示发起它的对话：子代理打开/返回期间不切成子代理的数据（避免一级页面闪成子代理的内容）
+    val ownerId = remember { liveChat.id }
+    val ownerSnap = remember { arrayOf(liveChat) }
+    if (liveChat.id == ownerId) ownerSnap[0] = liveChat
+    val chat = ownerSnap[0]
     val ov by vm.overview.collectAsState()
+    val level1Scroll = rememberScrollState() // 一级页面滚动位置：从二级返回时回到原处
     val loading by vm.overviewLoading.collectAsState()
     val chatId = chat.id ?: return
 
@@ -156,8 +162,8 @@ fun OverviewSheet(
 
     // 子代理在概览面板内打开（不关面板，避免闪烁）；回到发起概览的对话时自动退回一级
     var subOwner by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(chat.id) {
-        if (detail is OverviewDetail.Subagent && chat.id == subOwner) { detail = null; subOwner = null; vm.unfreezeMain() }
+    LaunchedEffect(liveChat.id) {
+        if (detail is OverviewDetail.Subagent && liveChat.id == subOwner) { detail = null; subOwner = null; vm.unfreezeMain() }
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { subOwner?.let { vm.returnToChat(it) } }
@@ -223,7 +229,7 @@ fun OverviewSheet(
         ) { d ->
             if (d == null) {
                 Column(
-                    Modifier.fillMaxSize().navigationBarsPadding().noSheetOverscroll().verticalScroll(rememberScrollState())
+                    Modifier.fillMaxSize().navigationBarsPadding().noSheetOverscroll().verticalScroll(level1Scroll)
                         .padding(horizontal = 16.dp).padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -306,7 +312,10 @@ fun OverviewSheet(
                 }
             } else if (d is OverviewDetail.Subagent) {
                 Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars).sheetFlingGuard()) {
-                    ChatScreen(vm, onMenu = {}, nested = true, onOpenCustomizations = { detail = OverviewDetail.Plugins })
+                    // 返回时对话已切回原对话：滑出过程中仍显示子代理最后的内容，不闪成原对话
+                    val subSnap = remember { arrayOf(liveChat) }
+                    if (liveChat.id == d.id) subSnap[0] = liveChat
+                    ChatScreen(vm, onMenu = {}, nested = true, frozenState = if (liveChat.id == d.id) null else subSnap[0], onOpenCustomizations = { detail = OverviewDetail.Plugins })
                 }
             } else {
                 OverviewDetailContent(

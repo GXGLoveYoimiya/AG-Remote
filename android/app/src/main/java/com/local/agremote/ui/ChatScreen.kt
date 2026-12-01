@@ -213,12 +213,13 @@ fun ChatScreen(
     onOpenCustomizations: () -> Unit = {},
     onOpenUsage: () -> Unit = {},
     mainView: Boolean = false,
-    nested: Boolean = false, // 在概览面板里打开的子代理：右上角不放按钮，避免套娃
+    nested: Boolean = false,
+    frozenState: com.local.agremote.ChatState? = null, // 在概览面板里打开的子代理：右上角不放按钮，避免套娃
 ) {
     val liveChat by vm.chat.collectAsState()
     val frozenMain by vm.frozenMain.collectAsState()
     val frozen = if (mainView) frozenMain else null
-    val s = frozen ?: liveChat
+    val s = frozenState ?: frozen ?: liveChat
     val list by vm.list.collectAsState()
     val selected by vm.selected.collectAsState()
     val models by vm.models.collectAsState()
