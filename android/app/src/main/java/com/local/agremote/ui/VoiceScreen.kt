@@ -159,14 +159,22 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         // 所以你的话改用手机上开始听到这句的时间，顺序和实际说话的先后一致
         fun recAt(t: String) = runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
         // 电脑已记下的部分：直接用整理后的电脑记录顺序（和关掉语音后对话里看到的一致）
-        val offset = 0L
         val out = rec.mapIndexed { i, l -> VoiceCall.Line(l.user, -1 - i, l.text, at = Long.MIN_VALUE + i) }.toMutableList()
+        // 最后一句 AI 回答在手机上开始播放的时间（用于判断后识别出来的话是不是在它之前说的）
+        val lastAiIdx = out.indexOfLast { !it.user }
+        val lastAiAt = out.getOrNull(lastAiIdx)?.let { a -> liveFinals.lastOrNull { !it.user && norm(it.text).let { x -> x.isNotEmpty() && (norm(a.text).contains(x) || x.contains(norm(a.text))) } }?.at }
+        val tail = mutableListOf<VoiceCall.Line>()
         liveFinals.forEach { l ->
             val n = norm(l.text)
             val saved = n.isEmpty() || recNorm.any { (u, r) -> u == l.user && r.isNotEmpty() && (r.contains(n) || n.contains(r)) }
-            if (!saved) out += l.copy(interim = l.user) // 用户的这条电脑还没收到：标成发送中
+            if (saved) return@forEach
+            // 你在 AI 开口之前说的、但识别晚了的话：直接并进 AI 回答前面你的那个气泡，不单独出一个、也不跳来跳去
+            if (l.user && lastAiAt != null && l.at < lastAiAt && lastAiIdx > 0 && out[lastAiIdx - 1].user) {
+                val u = out[lastAiIdx - 1]
+                out[lastAiIdx - 1] = u.copy(text = u.text.trimEnd() + " " + l.text.trimStart())
+            } else tail += l.copy(interim = l.user) // 电脑还没收到的：标成发送中
         }
-        out.sortedBy { it.at } // 电脑记录在前（保持顺序），还没记下的按开口/播放时间接在后面.also { l -> android.util.Log.i("AGVoice", "order off=$offset " + l.joinToString(" | ") { (if (it.user) "U" else "A") + "@" + it.at + ":" + it.text.take(12) }) }
+        out + tail.sortedBy { it.at } // 电脑记录在前（保持顺序），还没记下的按开口/播放时间接在后面
     }
     val hint by call.hint.collectAsState()
     val interim = lines.lastOrNull { it.user && it.interim }?.text ?: hint?.let { tr(it) }
@@ -204,7 +212,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                         LaunchedEffect(finals.size, finals.lastOrNull()?.text?.length) { listState.animateScrollToItem(finals.size - 1) }
                         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            itemsIndexed(finals, key = { i, l -> "${l.user}-${l.seq}-$i" }) { _, l ->
+                            itemsIndexed(finals, key = { i, _ -> i }) // 按位置做 key：同一个气泡从“本地识别”换成“电脑记录”时不重建、不跳动 { _, l ->
                                 if (l.user) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp),
                                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
