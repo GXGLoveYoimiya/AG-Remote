@@ -165,7 +165,14 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     val n = rec.read(frame, 0, frame.size)
                     if (n <= 0) break
                     val open = micOpen()
-                    _micLevel.value = if (open) level(frame, n) else 0f
+                    val lv = if (open) level(frame, n) else 0f
+                    _micLevel.value = lv
+                    // 记下每次“开始说话”的时刻（安静 0.8 秒后音量起来）：识别文字要晚几秒才到，排序用这个时刻
+                    val now = System.currentTimeMillis()
+                    if (lv > 0.3f) {
+                        if (now - lastVoiceAt > 800) synchronized(speechOnsets) { speechOnsets.addLast(now); while (speechOnsets.size > 20) speechOnsets.removeFirst() }
+                        lastVoiceAt = now
+                    }
                     ws?.send(micAudio(if (open) frame else silence, n))
                 }
             } catch (_: Exception) {
@@ -236,11 +243,23 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         else -> "语音通话失败"
     }
 
+    private val speechOnsets = ArrayDeque<Long>()
+    @Volatile private var lastVoiceAt = 0L
+
+    /** 新的一句话：用最早一个还没对应上的“开始说话”时刻（最多往前找 30 秒），没有就用现在 */
+    private fun takeOnset(): Long {
+        val now = System.currentTimeMillis()
+        synchronized(speechOnsets) {
+            while (speechOnsets.isNotEmpty() && now - speechOnsets.first() > 30_000) speechOnsets.removeFirst()
+            return if (speechOnsets.isNotEmpty()) speechOnsets.removeFirst() else now
+        }
+    }
+
     private fun upsertUser(seq: Int, text: String, interim: Boolean) {
         if (text.isEmpty()) return
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
-        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim)
+        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim, at = takeOnset())
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */
