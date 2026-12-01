@@ -3120,8 +3120,18 @@ async function getVoiceChats(id) {
     if (!r.ok) return [];
     const j = await r.json();
     const ev = voiceLogEvents(id);
-    // 补记的那句：记录时间前后 2 秒内有 voice_asr_fallback 事件
-    const isLate = l => ev ? ev.some(e => e.kind === 'voice_asr_fallback' && Math.abs(e.t - Date.parse(l.time || '')) < 2000) : undefined;
+    // 补记的那句：日志里的 voice_asr_fallback 事件会在补记后几秒内写出，对应它之前最近的一句你的话
+    const lateTimes = new Set();
+    if (ev) for (const e of ev.filter(x => x.kind === 'voice_asr_fallback')) {
+      let best = null;
+      for (const c of j.chats || []) for (const l of c.lines || []) {
+        if (l.role !== 'ROLE_USER') continue;
+        const t = Date.parse(l.time || '');
+        if (t <= e.t + 1000 && e.t - t < 6000 && (!best || t > best)) best = t;
+      }
+      if (best) lateTimes.add(best);
+    }
+    const isLate = l => lateTimes.has(Date.parse(l.time || ''));
     return (j.chats || []).filter(c => (c.lines || []).length).map(c => ({
       startedAt: c.startedAt || '', stoppedAt: c.stoppedAt || '', summary: c.summary || '',
       lines: c.lines.map(l => {
