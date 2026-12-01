@@ -3139,6 +3139,19 @@ async function getVoiceChats(id) {
       }
       if (best) lateTimes.add(best);
     }
+    // 补记只说明识别漏了，不说明它在 AI 回答之前：只有这句话开始说的时间早于它前面那句 AI 回答，才算“AI 先听到才回答”
+    const acts0 = (ev || []).filter(x => x.kind === 'voice_activity' && x.turn >= 0);
+    for (const c of j.chats || []) {
+      let lastAi = null;
+      for (const l of c.lines || []) {
+        const t = Date.parse(l.time || '');
+        if (l.role !== 'ROLE_USER') { lastAi = t; continue; }
+        if (!lateTimes.has(t)) continue;
+        let turn = -1; for (const a of acts0) if (a.t <= t + 300) turn = a.turn;
+        const start = acts0.find(a => a.turn === turn)?.t;
+        if (lastAi == null || start == null || start >= lastAi) lateTimes.delete(t);
+      }
+    }
     const isLate = l => lateTimes.has(Date.parse(l.time || ''));
     // 补记的那句是 AI 对“你这一整轮话”实际听到的内容；同一轮里先前识别出来的文字就是识别错的版本，用补记的替换掉。
     // 轮次看日志里的 voice_activity（说话开始/结束）：某句文字属于它记下之前最近的那次说话所在的轮。

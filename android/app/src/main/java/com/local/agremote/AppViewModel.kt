@@ -1867,11 +1867,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun voiceLastConv(): String? = runCatching { api.voiceLastConv() }.getOrNull()?.takeIf { it.isNotBlank() }
     suspend fun loadVoiceChats(id: String): List<VoiceChatRec>? = runCatching { api.voiceChats(id) }.getOrNull()
 
+    private var voiceStartedBusy = false
+
     fun startVoiceCall() {
         if (_voiceCall.value != null) return
         previewPlayer?.release(); previewPlayer = null; _previewing.value = null
         val s = _voiceCfg.value.settings
         val call = VoiceCall(getApplication(), api)
+        voiceStartedBusy = _chat.value.id != null && _chat.value.conv?.status.let { it != null && it != "idle" }
         _voiceCall.value = call
         call.start(_chat.value.id, _selected.value, s.name, s.speed, s.volume)
     }
@@ -1905,6 +1908,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // 没打开对话时发起的通话：电脑新建了对话，结束后直接打开它（否则看起来像对话消失了）
             val cid = call.convId.value ?: if (_chat.value.id == null) voiceLastConv() else null
+            // 挂断就停：通话里交给主代理的活一并停掉（通话前它本来就在跑的不动）
+            if (cid != null && !voiceStartedBusy) runCatching { api.cancel(cid) }
             if (cid != null && cid != _chat.value.id) openChat(cid) else cid?.let { reloadChat(it, full = false) }
         }
     }

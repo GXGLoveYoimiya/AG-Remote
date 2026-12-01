@@ -340,6 +340,12 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
 
     /** 新的一句话：用它出现之前最近的一次“开始说话”（30 秒内、且没被上一句用过），没有就用现在。
      *  不用“最早的一次”：开头有一次杂音被当成开口时，后面每句都会错位到前一次 */
+    /** 和 takeOnset 一样找这句的开口时刻，但不占用它 */
+    private fun peekOnset(): Long {
+        val now = System.currentTimeMillis()
+        synchronized(speechOnsets) { return speechOnsets.lastOrNull { it > lastAssignedOnset && it <= now && now - it <= 30_000 } ?: now }
+    }
+
     private fun takeOnset(): Long {
         val now = System.currentTimeMillis()
         synchronized(speechOnsets) {
@@ -384,7 +390,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
             }
         }
         _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */,
-            hist = (cur[i].hist + (System.currentTimeMillis() to text)).takeLast(60)) } else cur + Line(true, seq, text, interim, hist = listOf(System.currentTimeMillis() to text), late = !interim && aiStillTalking(), at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
+            hist = (cur[i].hist + (System.currentTimeMillis() to text)).takeLast(60)) } else cur + Line(true, seq, text, interim, hist = listOf(System.currentTimeMillis() to text), late = !interim && aiStillTalking() && peekOnset() < lastAiLineAt /* 开口在 AI 这句之后的不算补记 */, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */
