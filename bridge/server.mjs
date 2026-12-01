@@ -3131,7 +3131,8 @@ async function getVoiceChats(id) {
         const t = Date.parse(l.time || '');
         if (t > e.t + 1000 || e.t - t > 20000) continue;
         const diff = e.heard ? Math.abs(Buffer.byteLength(String(l.text || '').trim()) - e.heard) : 0;
-        const score = (diff <= 8 ? 0 : 100000) + (e.t - t); // 字节数对得上的优先，其次时间最近
+        if (e.heard && diff > 8) continue; // 日志给了字节数就必须对得上，避免标错
+        const score = e.t - t;
         if (score < bestScore) { bestScore = score; best = t; }
       }
       if (best) lateTimes.add(best);
