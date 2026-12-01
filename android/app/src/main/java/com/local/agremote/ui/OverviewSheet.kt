@@ -154,7 +154,6 @@ fun OverviewSheet(
     val chat = ownerSnap[0]
     val ov by vm.overview.collectAsState()
     val level1Scroll = rememberScrollState() // 一级页面滚动位置：从二级返回时回到原处
-    val loading by vm.overviewLoading.collectAsState()
     val chatId = chat.id ?: return
 
     var detail by remember { mutableStateOf<OverviewDetail?>(null) }
@@ -236,7 +235,6 @@ fun OverviewSheet(
                     Box(Modifier.fillMaxWidth()) {
                         Text(tr("概览"), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                            if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                             IconButton(onClick = { vm.loadOverview(chatId) }) {
                                 Icon(Icons.Rounded.Refresh, tr("刷新"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
