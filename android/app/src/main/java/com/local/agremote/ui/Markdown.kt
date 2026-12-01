@@ -200,20 +200,26 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
         fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface,
     )
     val iconTint = MaterialTheme.colorScheme.onSurface
-    // 切换源码/预览时，按高度差滚动列表，让代码框顶部停在原处（倒序列表默认会把它往上顶）
+    // 切换源码/预览：两种内容都预先测量好高度，切换时在同一帧按高度差滚动列表，
+    // 代码框顶部停在原处，也不会先闪一帧被顶上去的画面（倒序列表默认会把它往上顶）
     val chatList = LocalChatListState.current
-    val adjustScope = androidx.compose.runtime.rememberCoroutineScope()
-    val curH = remember { intArrayOf(0) }
-    val heightBefore = remember { intArrayOf(-1) }
-    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().onSizeChanged { sz ->
-        val before = heightBefore[0]
-        curH[0] = sz.height
-        if (before >= 0) {
-            heightBefore[0] = -1
-            val d = sz.height - before
-            if (d != 0) chatList?.let { st -> adjustScope.launch { st.scrollBy(d.toFloat()) } }
+    val bodyH = remember { intArrayOf(0, 0) } // [预览高度, 源码高度]
+    fun toggleSource() {
+        val d = bodyH[if (showSource) 0 else 1] - bodyH[if (showSource) 1 else 0]
+        showSource = !showSource
+        if (d != 0) chatList?.dispatchRawDelta(d.toFloat())
+    }
+    val sourceView: @Composable () -> Unit = {
+        SelectionContainer {
+            Column(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                lines.forEach { Text(it.ifEmpty { " " }, softWrap = false, style = codeStyle) }
+            }
         }
-    }) {
+    }
+    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(
                 Modifier.fillMaxWidth().background(headBg).padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -223,7 +229,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                 if (isMd) {
                     Text(
                         if (showSource) tr("预览") else tr("源码"),
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { heightBefore[0] = curH[0]; showSource = !showSource }.padding(horizontal = 8.dp, vertical = 5.dp),
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { toggleSource() }.padding(horizontal = 8.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -235,18 +241,17 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                     Icon(Icons.Rounded.OpenInFull, tr("全屏"), Modifier.size(18.dp), tint = iconTint)
                 }
             }
-            if (isMd && !showSource) {
-                MarkwonText(code, Modifier.fillMaxWidth().padding(16.dp), sizeSp = 14.5f, onLink = onLink)
-            } else {
-                SelectionContainer {
-                    Column(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        lines.forEach { Text(it.ifEmpty { " " }, softWrap = false, style = codeStyle) }
-                    }
+            if (isMd) {
+                androidx.compose.ui.layout.Layout(content = {
+                    MarkwonText(code, Modifier.fillMaxWidth().padding(16.dp), sizeSp = 14.5f, onLink = onLink)
+                    sourceView()
+                }) { ms, c ->
+                    val ps = ms.map { it.measure(c.copy(minHeight = 0)) }
+                    bodyH[0] = ps[0].height; bodyH[1] = ps[1].height
+                    val v = ps[if (showSource) 1 else 0] // 只放置当前显示的那个，另一个只测量不显示
+                    layout(v.width, v.height) { v.place(0, 0) }
                 }
-            }
+            } else sourceView()
         }
     }
     if (expanded) {
@@ -259,7 +264,14 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 IconButton(onClick = dismiss, Modifier.align(Alignment.CenterStart)) { Icon(Icons.Rounded.Close, tr("关闭")) }
                 Text(label, Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
-                Row(Modifier.align(Alignment.CenterEnd)) {
+                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                    if (isMd) {
+                        Text(
+                            if (showSource) tr("预览") else tr("源码"),
+                            Modifier.clip(RoundedCornerShape(8.dp)).clickable { showSource = !showSource }.padding(horizontal = 8.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton(onClick = { copyCode() }) {
                         Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, tr("复制"), tint = if (copied) MaterialTheme.colorScheme.primary else iconTint)
                     }
@@ -276,7 +288,12 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                 }
             }
             val numW = (lines.size.toString().length * 10 + 6).dp
-            SelectionContainer {
+            if (isMd && !showSource) {
+                Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).navigationBarsPadding().sheetFlingGuard().verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
+                    MarkwonText(code, Modifier.fillMaxWidth(), sizeSp = 15f, onLink = onLink)
+                }
+            } else SelectionContainer {
                 Column(
                     Modifier.fillMaxWidth().fillMaxHeight(0.88f).navigationBarsPadding().sheetFlingGuard().verticalScroll(rememberScrollState())
                         .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
