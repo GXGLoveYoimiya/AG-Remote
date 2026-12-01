@@ -2870,6 +2870,8 @@ async function dl(){
     const m = path.match(/^\/api\/conversations\/([0-9a-f-]{36})(?:\/(\w+))?$/);
     if (m) {
       const [, id, action] = m;
+      // 实时语音记录（电脑上 Antigravity 实际保存的双方原话）：语音通话界面以它为准，和电脑保持一致
+      if (action === 'voicechats' && req.method === 'GET') return send(res, 200, { voiceChats: await getVoiceChats(id) });
       if (!action && req.method === 'GET') {
         const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
         const limit = Math.max(0, parseInt(url.searchParams.get('limit') || '0', 10) || 0);

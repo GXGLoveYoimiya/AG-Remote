@@ -430,6 +430,16 @@ class Api(private val prefs: Prefs) {
     data class ConvDetail(val conv: Conversation?, val steps: List<Step>, val model: String, val queued: List<QueuedMsg> = emptyList(),
                           val voiceChats: List<VoiceChatRec> = emptyList(), val bgTasks: List<BackgroundTaskItem> = emptyList())
 
+    /** 只取这个对话的实时语音记录（电脑上实际保存的内容）。 */
+    suspend fun voiceChats(id: String): List<VoiceChatRec> {
+        val vc = call(req("/api/conversations/$id/voicechats").build()).optJSONArray("voiceChats") ?: JSONArray()
+        return (0 until vc.length()).map { k ->
+            val x = vc.getJSONObject(k); val ls = x.optJSONArray("lines") ?: JSONArray()
+            VoiceChatRec(x.optString("startedAt"), x.optString("stoppedAt"),
+                (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time")) } })
+        }
+    }
+
     suspend fun conversation(id: String, offset: Int, limit: Int = 0): ConvDetail {
         val qs = if (limit > 0) "offset=$offset&limit=$limit" else "offset=$offset"
         val o = call(req("/api/conversations/$id?$qs").build())

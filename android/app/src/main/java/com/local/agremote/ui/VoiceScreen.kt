@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -120,7 +121,37 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     val aiSpeaking = ai > 0.02f
     val connecting = phase == VoiceCall.Phase.Connecting
     val ended = phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed
-    val finals = lines.filter { !it.interim }
+    val liveFinals = lines.filter { !it.interim }
+    // 以电脑上实际保存的语音记录为准（顺序、是否真的发出去都和电脑一致）；
+    // 电脑还没记下的本地识别结果接在后面，你说的那条显示为半透明“发送中”
+    val callConv by call.convId.collectAsState()
+    val chatNow by vm.chat.collectAsState()
+    val voiceConv = callConv ?: chatNow.id
+    var recorded by remember { mutableStateOf<List<com.local.agremote.VoiceLine>?>(null) }
+    LaunchedEffect(voiceConv, phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed) {
+        val id = voiceConv ?: return@LaunchedEffect
+        val stop = phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed
+        while (true) {
+            vm.loadVoiceChats(id)?.let { chats ->
+                val cur = chats.lastOrNull { it.stoppedAt.isBlank() } ?: if (stop) chats.lastOrNull() else null
+                if (cur != null) recorded = cur.lines
+            }
+            if (stop) break
+            kotlinx.coroutines.delay(1500)
+        }
+    }
+    val finals = remember(liveFinals, recorded) {
+        val rec = recorded ?: return@remember liveFinals
+        fun norm(t: String) = t.filter { it.isLetterOrDigit() }
+        val recNorm = rec.map { it.user to norm(it.text) }
+        val out = rec.mapIndexed { i, l -> VoiceCall.Line(l.user, -1 - i, l.text) }.toMutableList()
+        liveFinals.forEach { l ->
+            val n = norm(l.text)
+            val saved = n.isEmpty() || recNorm.any { (u, r) -> u == l.user && r.isNotEmpty() && (r.contains(n) || n.contains(r)) }
+            if (!saved) out += l.copy(interim = l.user) // 用户的这条电脑还没收到：标成发送中
+        }
+        out
+    }
     val interim = lines.lastOrNull { it.user && it.interim }?.text
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
@@ -159,7 +190,8 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                             itemsIndexed(finals, key = { i, l -> "${l.user}-${l.seq}-$i" }) { _, l ->
                                 if (l.user) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp),
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.widthIn(max = 300.dp)) {
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.widthIn(max = 300.dp).alpha(if (l.interim) 0.5f else 1f)) {
                                         Text(l.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
                                     }
                                 } else Column {
