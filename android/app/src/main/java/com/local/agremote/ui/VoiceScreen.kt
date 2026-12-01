@@ -129,13 +129,13 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     val chatNow by vm.chat.collectAsState()
     // 没带对话发起时电脑会新建一个：向电脑要它的 ID（否则读不到电脑保存的记录）
     var newConv by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(callConv, chatNow.id) {
-        if (callConv == null && chatNow.id == null) repeat(10) {
+    LaunchedEffect(callConv) {
+        if (callConv == null) repeat(10) { // 电脑告诉我们的“这次通话所在的对话”最准，手机当前停着的对话不一定是它
             kotlinx.coroutines.delay(1500)
             vm.voiceLastConv()?.let { newConv = it; return@LaunchedEffect }
         }
     }
-    val voiceConv = callConv ?: chatNow.id ?: newConv
+    val voiceConv = callConv ?: newConv ?: chatNow.id
     var recorded by remember { mutableStateOf<List<com.local.agremote.VoiceLine>?>(null) }
     LaunchedEffect(voiceConv, phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed) {
         val id = voiceConv ?: return@LaunchedEffect
@@ -152,7 +152,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         }
     }
     val finals = remember(liveFinals, recorded) {
-        val rec = recorded ?: return@remember liveFinals.sortedBy { it.at } // 还没读到电脑记录时也按开口/播放时间排
+        val rec = recorded ?: emptyList() // 还没读到电脑记录：全部按开口/播放时间排，同样合并气泡
         fun norm(t: String) = t.filter { it.isLetterOrDigit() }
         val recNorm = rec.map { it.user to norm(it.text) }
         // 排序时间：电脑记录的是“识别完成”的时刻，AI 回得慢时你后说的话会被记到回复后面；
