@@ -183,8 +183,11 @@ fun OverviewSheet(
         onDismissRequest = onClose,
         containerColor = MaterialTheme.colorScheme.surface,
         onBack = if (detail != null) onDetailBack else null,
+        contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) },
     ) { dismiss ->
+        // 固定高度（同代码/用量面板）：一级二级切换时面板不随内容上下弹跳，上方留白
         AnimatedContent(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f),
             targetState = detail,
             transitionSpec = {
                 val forward = detailDepth(targetState) >= detailDepth(initialState)
@@ -205,7 +208,7 @@ fun OverviewSheet(
         ) { d ->
             if (d == null) {
                 Column(
-                    Modifier.fillMaxWidth().navigationBarsPadding().noSheetOverscroll().verticalScroll(rememberScrollState())
+                    Modifier.fillMaxSize().navigationBarsPadding().noSheetOverscroll().verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp).padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -319,7 +322,7 @@ private fun OverviewDetailContent(
         is OverviewDetail.TaskLog -> detail.item.title
     }
 
-    Column(Modifier.fillMaxWidth().fillMaxHeight(0.84f).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
