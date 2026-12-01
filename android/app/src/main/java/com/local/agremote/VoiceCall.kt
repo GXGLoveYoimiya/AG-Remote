@@ -43,6 +43,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     private val _muted = MutableStateFlow(false); val muted = _muted.asStateFlow()
     private val _speaker = MutableStateFlow(true); val speaker = _speaker.asStateFlow()
     private val _startedAt = MutableStateFlow(0L); val startedAt = _startedAt.asStateFlow()
+    /** 短暂提示（比如识别卡住自动重连后“刚才没听清，请再说一遍”），几秒后自动消失 */
+    private val _hint = MutableStateFlow<String?>(null); val hint = _hint.asStateFlow()
 
     @Volatile private var ws: WebSocket? = null
     @Volatile private var running = false
@@ -64,23 +66,79 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         _startedAt.value = System.currentTimeMillis()
         setupAudioRoute()
         startPlayer()
-        ws = api.voiceSocket(convId.orEmpty(), model, voice, object : WebSocketListener() {
+        connModel = model; connVoice = voice; connSpeed = speed
+        openSocket()
+        startWatchdog()
+    }
+
+    // ---------------- 自动恢复：尽量让人感觉不到出问题 ----------------
+    private var connModel = ""; private var connVoice = ""; private var connSpeed = 1.0
+    @Volatile private var retries = 0
+    @Volatile private var lastInterimAt = 0L   // 最近一次收到“还没说完”的识别文字
+    @Volatile private var lastAiAt = 0L        // 最近一次收到 AI 的文字/声音
+    @Volatile private var lastReconnectAt = 0L
+
+    private fun openSocket() {
+        lateinit var me: WebSocket
+        me = api.voiceSocket(_convId.value.orEmpty(), connModel, connVoice, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (speed != 1.0) sendSettings(speed)
-                startRecorder()
+                if (ws !== webSocket) return
+                retries = 0
+                if (connSpeed != 1.0) sendSettings(connSpeed)
+                if (recThread?.isAlive != true) startRecorder()
             }
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = handle(bytes.toByteArray())
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { if (running) finish(null) }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (ws === webSocket) handle(bytes.toByteArray()) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (running && ws === webSocket) reconnectOrFinish(null)
+            }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (!running) return
-                finish(when (response?.code) {
-                    401 -> "未配对"
-                    503 -> "找不到 Antigravity，请确认它正在运行"
-                    404 -> "电脑端服务版本太旧，请更新"
-                    else -> t.message ?: "连接断开"
-                })
+                if (!running || ws !== webSocket) return
+                when (response?.code) {
+                    401 -> finish("未配对")
+                    503 -> finish("找不到 Antigravity，请确认它正在运行")
+                    404 -> finish("电脑端服务版本太旧，请更新")
+                    else -> reconnectOrFinish(t.message ?: "连接断开")
+                }
             }
         })
+        ws = me
+    }
+
+    /** 网络抖一下断开了：悄悄重连（最多 3 次），实在连不上才结束通话 */
+    private fun reconnectOrFinish(err: String?) {
+        if (retries >= 3) { finish(err); return }
+        retries++
+        Thread {
+            Thread.sleep(600L * retries)
+            if (running) { lastReconnectAt = System.currentTimeMillis(); openSocket() }
+        }.start()
+    }
+
+    /** 语音识别偶尔会卡住：给了临时文字却一直不给最终结果，AI 就一直不回。
+     *  你停下来 4 秒仍没结果、AI 也没动静，就换一个新的语音会话（同一个对话），并提示再说一遍 */
+    private fun startWatchdog() {
+        Thread {
+            while (running) {
+                Thread.sleep(1000)
+                val now = System.currentTimeMillis()
+                val stuck = lastInterimAt > 0 && now - lastInterimAt > 4000 && now - lastVoiceAt > 4000 &&
+                    lastAiAt < lastInterimAt && now - lastReconnectAt > 10_000 && _phase.value == Phase.Listening
+                if (running && stuck) {
+                    lastInterimAt = 0
+                    lastReconnectAt = now
+                    _lines.value = _lines.value.filterNot { it.user && it.interim }
+                    showHint("刚才没听清，请再说一遍")
+                    val old = ws
+                    openSocket()
+                    runCatching { old?.cancel() }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun showHint(text: String) {
+        _hint.value = text
+        Thread { Thread.sleep(4000); if (_hint.value == text) _hint.value = null }.apply { isDaemon = true }.start()
     }
 
     fun stop() { if (running) finish(null) }
@@ -211,7 +269,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
 
     private fun handle(b: ByteArray) {
         for (f in Pb.parse(b)) when (f.no) {
-            1 -> if (running) playQueue.offer(f.bytes)                          // voice_audio
+            1 -> if (running) { lastAiAt = System.currentTimeMillis(); playQueue.offer(f.bytes) } // voice_audio
             2 -> {                                                              // status
                 val s = Pb.parse(f.bytes)
                 Pb.str(s, 6).takeIf { it.isNotBlank() }?.let { _convId.value = it }
@@ -257,6 +315,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
 
     private fun upsertUser(seq: Int, text: String, interim: Boolean) {
         if (text.isEmpty()) return
+        lastInterimAt = if (interim) System.currentTimeMillis() else 0L
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
         _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim, at = takeOnset())
@@ -267,6 +326,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
 
     private fun appendAi(seq: Int, text: String) {
         if (text.isEmpty()) return
+        lastAiAt = System.currentTimeMillis()
         val cur = _lines.value
         val last = cur.lastOrNull()
         _lines.value = if (last != null && !last.user && last.seq == seq) cur.dropLast(1) + last.copy(text = last.text + text)

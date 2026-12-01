@@ -134,8 +134,10 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         val stop = phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed
         while (true) {
             vm.loadVoiceChats(id)?.let { chats ->
-                val cur = chats.lastOrNull { it.stoppedAt.isBlank() } ?: if (stop) chats.lastOrNull() else null
-                if (cur != null) recorded = cur.lines
+                // 这次通话期间的所有语音记录（自动重连会在电脑上开新的一段），接在一起显示
+                val since = call.startedAt.value - 10_000
+                val mine = chats.filter { c -> runCatching { java.time.Instant.parse(c.startedAt).toEpochMilli() >= since }.getOrDefault(false) }
+                if (mine.isNotEmpty()) recorded = mine.flatMap { it.lines }
             }
             if (stop) break
             kotlinx.coroutines.delay(1500)
@@ -167,7 +169,8 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         }
         out.sortedBy { it.at }
     }
-    val interim = lines.lastOrNull { it.user && it.interim }?.text
+    val hint by call.hint.collectAsState()
+    val interim = lines.lastOrNull { it.user && it.interim }?.text ?: hint?.let { tr(it) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     Dialog(onDismissRequest = { vm.endVoiceCall() },
