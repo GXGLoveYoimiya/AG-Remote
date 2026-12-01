@@ -323,7 +323,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         lastInterimAt = if (interim) System.currentTimeMillis() else 0L
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
-        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
+        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim) /* 已确认说完的不会再退回识别区 */ } else cur + Line(true, seq, text, interim, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */

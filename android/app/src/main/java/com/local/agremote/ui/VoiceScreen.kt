@@ -174,7 +174,14 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                 out[lastAiIdx - 1] = u.copy(text = u.text.trimEnd() + " " + l.text.trimStart())
             } else tail += l.copy(interim = l.user) // 电脑还没收到的：标成发送中
         }
-        out + tail.sortedBy { it.at } // 电脑记录在前（保持顺序），还没记下的按开口/播放时间接在后面
+        // 电脑记录在前（保持顺序），还没记下的按开口/播放时间接在后面；你连着说、中间 AI 没插话的，合成一个气泡
+        val merged = mutableListOf<VoiceCall.Line>()
+        (out + tail.sortedBy { it.at }).forEach { x ->
+            val last = merged.lastOrNull()
+            if (last != null && last.user && x.user) merged[merged.size - 1] = last.copy(text = last.text.trimEnd() + " " + x.text.trimStart(), interim = last.interim && x.interim)
+            else merged += x
+        }
+        merged
     }
     val hint by call.hint.collectAsState()
     val interim = lines.lastOrNull { it.user && it.interim }?.text ?: hint?.let { tr(it) }
