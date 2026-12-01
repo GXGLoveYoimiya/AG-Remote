@@ -243,12 +243,15 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim)
     }
 
+    /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */
+    private fun queuedMs(): Long = playQueue.sumOf { it.size.toLong() } * 1000L / 48000L
+
     private fun appendAi(seq: Int, text: String) {
         if (text.isEmpty()) return
         val cur = _lines.value
         val last = cur.lastOrNull()
         _lines.value = if (last != null && !last.user && last.seq == seq) cur.dropLast(1) + last.copy(text = last.text + text)
-        else cur + Line(false, seq, text.trimStart())
+        else cur + Line(false, seq, text.trimStart(), at = System.currentTimeMillis() + queuedMs())
     }
 
     private fun micAudio(pcm: ByteArray, n: Int): ByteString {

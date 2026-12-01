@@ -148,10 +148,17 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         // 排序时间：电脑记录的是“识别完成”的时刻，AI 回得慢时你后说的话会被记到回复后面；
         // 所以你的话改用手机上开始听到这句的时间，顺序和实际说话的先后一致
         fun recAt(t: String) = runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
-        val out = rec.mapIndexed { i, l ->
+        // 全部换算成手机上的时间：你的话=开始说的时刻，AI 的话=它的声音在手机上开始播放的时刻（网络慢时声音会排队晚到）
+        // 这样屏幕上的顺序就是你实际听到的顺序；匹配不上的用电脑时间加上两边时钟的差
+        val matched = rec.map { l ->
             val n = norm(l.text)
-            val live = if (l.user) liveFinals.firstOrNull { it.user && norm(it.text).let { x -> x.isNotEmpty() && (x.contains(n) || n.contains(x)) } } else null
-            VoiceCall.Line(l.user, -1 - i, l.text, at = minOf(recAt(l.time), live?.at ?: Long.MAX_VALUE))
+            liveFinals.firstOrNull { it.user == l.user && norm(it.text).let { x -> x.isNotEmpty() && n.isNotEmpty() && (x.contains(n) || n.contains(x)) } }
+        }
+        val diffs = rec.indices.mapNotNull { i -> matched[i]?.let { m -> recAt(rec[i].time).takeIf { it != Long.MAX_VALUE }?.let { m.at - it } } }.sorted()
+        val offset = if (diffs.isEmpty()) 0L else diffs[diffs.size / 2]
+        val out = rec.mapIndexed { i, l ->
+            val ra = recAt(l.time)
+            VoiceCall.Line(l.user, -1 - i, l.text, at = matched[i]?.at ?: if (ra == Long.MAX_VALUE) ra else ra + offset)
         }.toMutableList()
         liveFinals.forEach { l ->
             val n = norm(l.text)
