@@ -60,6 +60,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _chat = MutableStateFlow(ChatState(id = null))
     val chat = _chat.asStateFlow()
+    /** 概览里弹出子代理时，主界面背景定格在原对话（不跟着变成子代理）。 */
+    private val _frozenMain = MutableStateFlow<ChatState?>(null)
+    val frozenMain = _frozenMain.asStateFlow()
+    fun freezeMain() { if (_frozenMain.value == null) _frozenMain.value = _chat.value }
+    fun unfreezeMain() { _frozenMain.value = null }
+    /** 关掉概览面板时直接回到发起的对话。 */
+    fun returnToChat(id: String) {
+        val stack = _parentStack.value
+        val idx = stack.indexOfFirst { it.id == id }
+        if (idx >= 0) _parentStack.value = stack.take(idx)
+        if (_chat.value.id != id) openChat(id, keepStack = true)
+        _frozenMain.value = null
+    }
 
     /** 子代理层级的父对话返回栈（点击子代理进入完整聊天，点返回逐层退回父对话）。 */
     private val _parentStack = MutableStateFlow<List<ParentEntry>>(emptyList())

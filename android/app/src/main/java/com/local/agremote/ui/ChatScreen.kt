@@ -212,8 +212,13 @@ fun ChatScreen(
     onCommandPalette: () -> Unit = {},
     onOpenCustomizations: () -> Unit = {},
     onOpenUsage: () -> Unit = {},
+    mainView: Boolean = false,
+    nested: Boolean = false, // 在概览面板里打开的子代理：右上角不放按钮，避免套娃
 ) {
-    val s by vm.chat.collectAsState()
+    val liveChat by vm.chat.collectAsState()
+    val frozenMain by vm.frozenMain.collectAsState()
+    val frozen = if (mainView) frozenMain else null
+    val s = frozen ?: liveChat
     val list by vm.list.collectAsState()
     val selected by vm.selected.collectAsState()
     val models by vm.models.collectAsState()
@@ -241,7 +246,7 @@ fun ChatScreen(
     val voiceCall by vm.voiceCall.collectAsState()
     val parentStack by vm.parentStack.collectAsState()
     val curConv = s.conv ?: s.id?.let { id -> list.find { it.id == id } }
-    val inSubagent = parentStack.isNotEmpty() || curConv?.isSubagent == true
+    val inSubagent = (frozen == null && parentStack.isNotEmpty()) || curConv?.isSubagent == true
     val focusManager = LocalFocusManager.current
     val visible = remember(s.steps) { s.steps.filter { it.kind != "hidden" } }
     val running = isRunning(s.conv?.status)
@@ -325,7 +330,8 @@ fun ChatScreen(
                             style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
                     }
                 },
-                actions = {
+                actions = actions@{
+                    if (nested) return@actions
                     IconButton(onClick = { focusManager.clearFocus(); vm.openBrowser() }) {
                         Icon(Icons.Rounded.Language, "内置浏览器")
                     }

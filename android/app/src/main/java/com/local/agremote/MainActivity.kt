@@ -152,6 +152,7 @@ private fun Root(vm: AppViewModel) {
                 onCommandPalette = { showPalette = true },
                 onOpenCustomizations = { screen = "customizations" },
                 onOpenUsage = { usageSheet = true },
+                mainView = true,
             )
             if (usageSheet) com.local.agremote.ui.UsageSheet(vm) { usageSheet = false }
         }

@@ -157,7 +157,10 @@ fun OverviewSheet(
     // 子代理在概览面板内打开（不关面板，避免闪烁）；回到发起概览的对话时自动退回一级
     var subOwner by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(chat.id) {
-        if (detail is OverviewDetail.Subagent && chat.id == subOwner) { detail = null; subOwner = null }
+        if (detail is OverviewDetail.Subagent && chat.id == subOwner) { detail = null; subOwner = null; vm.unfreezeMain() }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { subOwner?.let { vm.returnToChat(it) } }
     }
     val onDetailBack: () -> Unit = {
         if (detail is OverviewDetail.Subagent) {
@@ -268,6 +271,7 @@ fun OverviewSheet(
                             ListRow(sa.role, desc = sub, end = RowEnd.Chevron,
                                 trailing = if (isRunning(sa.status)) ({ StatusDot(true) }) else null) {
                                 subOwner = chatId
+                                vm.freezeMain()
                                 vm.openSubagent(sa.id, sa.role, fromOverview = false)
                                 detail = OverviewDetail.Subagent(sa.id)
                             }
@@ -302,7 +306,7 @@ fun OverviewSheet(
                 }
             } else if (d is OverviewDetail.Subagent) {
                 Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.statusBars)) {
-                    ChatScreen(vm, onMenu = {}, onOpenCustomizations = { detail = OverviewDetail.Plugins })
+                    ChatScreen(vm, onMenu = {}, nested = true, onOpenCustomizations = { detail = OverviewDetail.Plugins })
                 }
             } else {
                 OverviewDetailContent(
