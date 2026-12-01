@@ -73,6 +73,9 @@ import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.onSizeChanged
 import org.commonmark.node.Code
 import org.commonmark.node.Link
 import org.commonmark.node.Node
@@ -166,6 +169,9 @@ private fun codeColors(): Pair<androidx.compose.ui.graphics.Color, androidx.comp
     else androidx.compose.ui.graphics.Color(0xFFF0EFEB) to androidx.compose.ui.graphics.Color(0xFFF3F4EF)
 }
 
+/** 对话列表的滚动状态：代码框切换“源码/预览”高度变化时用来补偿，避免倒序列表里内容往上跳。 */
+val LocalChatListState = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.foundation.lazy.LazyListState?> { null }
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)? = null) {
@@ -179,7 +185,12 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     fun copyCode() {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("code", code))
+        if (isMd && !showSource) {
+            // 预览状态复制渲染后的内容：纯文本不带 Markdown 符号，支持富文本的地方粘贴为格式化文本
+            val sp = Markwon.create(ctx).toMarkdown(code)
+            val html = android.text.Html.toHtml(sp, android.text.Html.TO_HTML_PARAGRAPH_LINES_CONSECUTIVE)
+            cm.setPrimaryClip(ClipData.newHtmlText("code", sp.toString().trimEnd(), html))
+        } else cm.setPrimaryClip(ClipData.newPlainText("code", code))
         copied = true
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, I18n.t("已复制"), Toast.LENGTH_SHORT).show()
     }
@@ -189,7 +200,20 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
         fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface,
     )
     val iconTint = MaterialTheme.colorScheme.onSurface
-    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    // 切换源码/预览时，按高度差滚动列表，让代码框顶部停在原处（倒序列表默认会把它往上顶）
+    val chatList = LocalChatListState.current
+    val adjustScope = androidx.compose.runtime.rememberCoroutineScope()
+    val curH = remember { intArrayOf(0) }
+    val heightBefore = remember { intArrayOf(-1) }
+    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().onSizeChanged { sz ->
+        val before = heightBefore[0]
+        curH[0] = sz.height
+        if (before >= 0) {
+            heightBefore[0] = -1
+            val d = sz.height - before
+            if (d != 0) chatList?.let { st -> adjustScope.launch { st.scrollBy(d.toFloat()) } }
+        }
+    }) {
         Column {
             Row(
                 Modifier.fillMaxWidth().background(headBg).padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -199,7 +223,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                 if (isMd) {
                     Text(
                         if (showSource) tr("预览") else tr("源码"),
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { showSource = !showSource }.padding(horizontal = 8.dp, vertical = 5.dp),
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { heightBefore[0] = curH[0]; showSource = !showSource }.padding(horizontal = 8.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

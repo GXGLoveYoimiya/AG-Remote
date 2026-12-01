@@ -389,7 +389,7 @@ fun ChatScreen(
                 s.loading && s.steps.isEmpty() && s.pending == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 s.error != null && s.steps.isEmpty() -> Text(s.error ?: "", Modifier.align(Alignment.Center).padding(24.dp),
                     color = MaterialTheme.colorScheme.error)
-                else -> {
+                else -> androidx.compose.runtime.CompositionLocalProvider(LocalChatListState provides listState) {
                     val rowsRev = remember(rows) { rows.asReversed() }
                     val queuedRev = remember(s.queued) { s.queued.asReversed() }
                     LazyColumn(
