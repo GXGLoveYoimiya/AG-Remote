@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -212,7 +213,28 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         shadowElevation = 3.dp, modifier = Modifier.height(44.dp)) {
                         Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(vm.modelChipLabel(selected).replace("\n", " · "), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            val chip = vm.modelChipLabel(selected)
+                            if (chip.contains('\n')) {
+                                // Orchestrator：和输入框同款，两行（Orchestrator / 执行模型）
+                                val parts = chip.split('\n', limit = 2)
+                                val twoLineStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 14.sp,
+                                    lineHeight = 14.sp,
+                                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                        alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                        trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+                                    ),
+                                )
+                                Column(
+                                    Modifier.height(44.dp),
+                                    verticalArrangement = Arrangement.spacedBy((-5).dp, Alignment.CenterVertically),
+                                    horizontalAlignment = Alignment.Start,
+                                ) {
+                                    Text(parts[0], style = twoLineStyle, maxLines = 1)
+                                    Text(parts[1], style = twoLineStyle, maxLines = 1)
+                                }
+                            } else Text(chip, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             Spacer(Modifier.width(4.dp))
                             Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(16.dp))
                         }
