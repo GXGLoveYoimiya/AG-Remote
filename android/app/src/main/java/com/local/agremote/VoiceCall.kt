@@ -34,9 +34,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     /** at：这句话最早出现的时间（你开始说 / AI 开始说），用来排序 */
     data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false, val at: Long = System.currentTimeMillis(),
                     val seen: Long = System.currentTimeMillis(), // seen：手机收到这句文字的时间（和电脑记录的“转成文字”时间对应）
-                    val hist: List<Pair<Long, String>> = emptyList(), // 这句文字随时间的变化
-                    val late: Boolean = false, // 补记的
-                    val lost: Boolean = false) // 识别出来了但电脑一直没确认、没发给 AI（识别卡住后换了会话）：一直显示成灰色。原注释： 补记的：AI 还在说、你没打断它时收到的你的话（AI 先听到了才回答，文字晚到）
+                    val late: Boolean = false, // 补记的：AI 还在说、你没打断它时收到的你的话（AI 先听到了才回答，文字晚到）
+                    val lost: Boolean = false) // 识别出来了但电脑一直没确认、没发给 AI（识别卡住或断线后换了会话）：一直显示成灰色
 
     private val _phase = MutableStateFlow(Phase.Connecting); val phase = _phase.asStateFlow()
     private val _lines = MutableStateFlow<List<Line>>(emptyList()); val lines = _lines.asStateFlow()
@@ -47,10 +46,12 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     private val _muted = MutableStateFlow(false); val muted = _muted.asStateFlow()
     private val _speaker = MutableStateFlow(true); val speaker = _speaker.asStateFlow()
     private val _startedAt = MutableStateFlow(0L); val startedAt = _startedAt.asStateFlow()
-    /** 短暂提示（比如识别卡住自动重连后“刚才没听清，请再说一遍”），几秒后自动消失 */
+    /** 短暂提示（只在真的断线重连时“网络不稳，正在重连…”），几秒后自动消失 */
     private val _hint = MutableStateFlow<String?>(null); val hint = _hint.asStateFlow()
 
     @Volatile private var ws: WebSocket? = null
+    /** 气泡列表会在收消息、看门狗、重连几个线程里改：改的时候都拿这把锁，免得互相覆盖丢掉一次修改 */
+    private val lineLock = Any()
     @Volatile private var running = false
     private var recThread: Thread? = null
     private var playThread: Thread? = null
@@ -110,7 +111,9 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                 }
             }
         })
+        val old = ws
         ws = me
+        runCatching { old?.cancel() } // 同一时间只留一个语音会话（看门狗和断线重连撞在一起时也不会多开）
     }
 
     /** 网络抖一下断开了：悄悄重连（最多 3 次），实在连不上才结束通话 */
@@ -123,7 +126,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
             if (running) {
                 lastReconnectAt = System.currentTimeMillis()
                 // 旧会话里还没识别完的话不会再有结果了：留成灰色气泡，不留在识别区
-                _lines.value = _lines.value.map { if (it.user && it.interim) it.copy(interim = false, lost = true, seen = lastReconnectAt) else it }
+                synchronized(lineLock) { _lines.value = _lines.value.map { if (it.user && it.interim) it.copy(interim = false, lost = true, seen = lastReconnectAt) else it } }
                 openSocket()
             }
         }.start()
@@ -142,10 +145,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     lastInterimAt = 0
                     lastReconnectAt = now
                     // 卡住的那句不删：留成灰色气泡，表示识别出来了但没发出去
-                    _lines.value = _lines.value.map { if (it.user && it.interim) it.copy(interim = false, lost = true, seen = now) else it }
-                    val old = ws
+                    synchronized(lineLock) { _lines.value = _lines.value.map { if (it.user && it.interim) it.copy(interim = false, lost = true, seen = now) else it } }
                     openSocket()
-                    runCatching { old?.cancel() }
                 }
             }
         }.apply { isDaemon = true }.start()
@@ -303,11 +304,11 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
             }
             7 -> {                                                              // voice_transcript：AI 说的话（分段到达）
                 val s = Pb.parse(f.bytes)
-                appendAi(seqBase + Pb.int(s, 2), Pb.str(s, 1))
+                synchronized(lineLock) { appendAi(seqBase + Pb.int(s, 2), Pb.str(s, 1)) }
             }
             8 -> {                                                              // user_speech：识别出的你说的话
                 val s = Pb.parse(f.bytes)
-                upsertUser(seqBase + Pb.int(s, 2), Pb.str(s, 1).trim(), Pb.int(s, 3) != 0)
+                synchronized(lineLock) { upsertUser(seqBase + Pb.int(s, 2), Pb.str(s, 1).trim(), Pb.int(s, 3) != 0) }
             }
             9 -> { lastClearAt = System.currentTimeMillis(); playQueue.clear(); track?.let { runCatching { it.pause(); it.flush(); it.play() } } } // clear_audio：被打断
         }
@@ -338,14 +339,14 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         return talking && lastAiLineAt > 0 && lastClearAt < lastAiLineAt
     }
 
-    /** 新的一句话：用它出现之前最近的一次“开始说话”（30 秒内、且没被上一句用过），没有就用现在。
-     *  不用“最早的一次”：开头有一次杂音被当成开口时，后面每句都会错位到前一次 */
     /** 和 takeOnset 一样找这句的开口时刻，但不占用它 */
     private fun peekOnset(): Long {
         val now = System.currentTimeMillis()
         synchronized(speechOnsets) { return speechOnsets.lastOrNull { it > lastAssignedOnset && it <= now && now - it <= 30_000 } ?: now }
     }
 
+    /** 新的一句话：用它出现之前最近的一次“开始说话”（30 秒内、且没被上一句用过），没有就用现在。
+     *  不用“最早的一次”：开头有一次杂音被当成开口时，后面每句都会错位到前一次 */
     private fun takeOnset(): Long {
         val now = System.currentTimeMillis()
         synchronized(speechOnsets) {
@@ -382,15 +383,13 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     lastAssignedOnset = onset
                     val ns = splitSeq++
                     splits[seq0] = pre to ns
-                    val now = System.currentTimeMillis()
                     // 旧气泡里那部分 AI 已经回答过了，算说完了（不然它会一直留在识别区）
-                    _lines.value = cur.toMutableList().also { it[i] = cur[i].copy(interim = false) } + Line(true, ns, add, interim, at = onset, hist = listOf(now to add))
+                    _lines.value = cur.toMutableList().also { it[i] = cur[i].copy(interim = false) } + Line(true, ns, add, interim, at = onset)
                     return
                 }
             }
         }
-        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */,
-            hist = (cur[i].hist + (System.currentTimeMillis() to text)).takeLast(60)) } else cur + Line(true, seq, text, interim, hist = listOf(System.currentTimeMillis() to text), late = !interim && aiStillTalking() && peekOnset() < lastAiLineAt /* 开口在 AI 这句之后的不算补记 */, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
+        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */) } else cur + Line(true, seq, text, interim, late = !interim && aiStillTalking() && peekOnset() < lastAiLineAt /* 开口在 AI 这句之后的不算补记 */, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */

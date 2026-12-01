@@ -138,8 +138,8 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     val voiceConv = callConv ?: newConv ?: chatNow.id
     var recorded by remember { mutableStateOf<List<com.local.agremote.VoiceLine>?>(null) }
     var recordedUntil by remember { mutableStateOf(0L) } // 电脑最后一条记录的时间：之后手机才收到的才补在后面
-    LaunchedEffect(voiceConv, newConv, phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed) {
-        val stop = phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed
+    LaunchedEffect(voiceConv, newConv, ended) {
+        val stop = ended
         val since = call.startedAt.value - 10_000
         while (true) {
             // 几个来源都试一下，用能查到“这次通话期间”记录的那个（通话自带的 ID 有时不是对话 ID）
@@ -185,12 +185,12 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         merged.mapIndexed { k, x -> if (x.user && x.interim && !x.lost && k < lastAi) x.copy(interim = false) else x }
     }
     val hint by call.hint.collectAsState()
-    val interim = lines.lastOrNull { it.user }?.takeIf { it.interim }?.text // 只显示你最新的那句，已经有更新的话就不再显示旧的 ?: hint?.let { tr(it) }
+    val interim = lines.lastOrNull { it.user }?.takeIf { it.interim }?.text ?: hint?.let { tr(it) } // 只显示你最新的那句，已经有更新的话就不再显示旧的；没有时显示断线提示
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Dialog(onDismissRequest = { vm.endVoiceCall() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
         // 通话界面是单独的窗口：它自己的状态栏/导航栏图标颜色要跟着界面深浅设（浅色背景用深色图标）
-        val barView = androidx.compose.ui.platform.LocalView.current
+        val barView = LocalView.current
         androidx.compose.runtime.SideEffect {
             val win = (barView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
             if (win != null) androidx.core.view.WindowCompat.getInsetsController(win, barView).apply {

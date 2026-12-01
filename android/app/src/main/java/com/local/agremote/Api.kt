@@ -142,13 +142,11 @@ fun isLateVoiceLine(cur: VoiceLine, aiBefore: VoiceLine): Boolean {
 }
 
 fun tidyVoiceLines(lines: List<VoiceLine>): List<VoiceLine> {
-    fun t(l: VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
     // 电脑识别本身的错误（比如同一句被记了两次）保持原样，不替它修
     val l = lines.toMutableList()
     var i = 1
     while (i < l.size) {
         val cur = l[i]; val prev = l[i - 1]
-        val tc = t(cur); val tp = t(prev)
         if (cur.user && !prev.user && isLateVoiceLine(cur, prev)) {
             l[i - 1] = cur; l[i] = prev; i += 2
         } else i++

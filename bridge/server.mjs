@@ -3109,7 +3109,8 @@ function voiceLogEvents(id) {
       if (m[5] !== id) continue;
       const heard = Number((m[6].match(/talker_heard_chars:(\d+)/) || [])[1] || 0); // AI 实际听到的内容的字节数
       const turn = Number((m[6].match(/turn_index:(\d+)/) || [])[1] ?? -1); // 你的第几轮话（同一轮里可以停顿好几次）
-      out.push({ t: new Date(`${year}-${m[1]}-${m[2]}T${m[3]}`).getTime(), kind: m[4], heard, turn }); // 日志是本地时间
+      const sess = (m[6].match(/session_id:(\S+)/) || [])[1] || ''; // 每次语音会话（重连/再次通话）轮次从头数，要带上会话区分
+      out.push({ t: new Date(`${year}-${m[1]}-${m[2]}T${m[3]}`).getTime(), kind: m[4], heard, turn, sess }); // 日志是本地时间
     }
     return out;
   } catch { return null; }
@@ -3139,31 +3140,30 @@ async function getVoiceChats(id) {
       }
       if (best) lateTimes.add(best);
     }
+    // 轮次看日志里的 voice_activity（说话开始/结束）：某句文字属于它记下之前最近的那次说话所在的轮（会话 + 轮次）
+    const acts = (ev || []).filter(x => x.kind === 'voice_activity' && x.turn >= 0);
+    const turnOf = t => { let r = null; for (const a of acts) if (a.t <= t + 300) r = `${a.sess}:${a.turn}`; return r; };
+    const turnStart = k => acts.find(a => `${a.sess}:${a.turn}` === k)?.t;
     // 补记只说明识别漏了，不说明它在 AI 回答之前：只有这句话开始说的时间早于它前面那句 AI 回答，才算“AI 先听到才回答”
-    const acts0 = (ev || []).filter(x => x.kind === 'voice_activity' && x.turn >= 0);
     for (const c of j.chats || []) {
       let lastAi = null;
       for (const l of c.lines || []) {
         const t = Date.parse(l.time || '');
         if (l.role !== 'ROLE_USER') { lastAi = t; continue; }
         if (!lateTimes.has(t)) continue;
-        let turn = -1; for (const a of acts0) if (a.t <= t + 300) turn = a.turn;
-        const start = acts0.find(a => a.turn === turn)?.t;
+        const start = turnStart(turnOf(t));
         if (lastAi == null || start == null || start >= lastAi) lateTimes.delete(t);
       }
     }
     const isLate = l => lateTimes.has(Date.parse(l.time || ''));
     // 补记的那句是 AI 对“你这一整轮话”实际听到的内容；同一轮里先前识别出来的文字就是识别错的版本，用补记的替换掉。
-    // 轮次看日志里的 voice_activity（说话开始/结束）：某句文字属于它记下之前最近的那次说话所在的轮。
-    const acts = (ev || []).filter(x => x.kind === 'voice_activity' && x.turn >= 0);
-    const turnOf = t => { let r = -1; for (const a of acts) if (a.t <= t + 300) r = a.turn; return r; };
     const superseded = new Set();
     for (const c of j.chats || []) {
       const us = (c.lines || []).filter(l => l.role === 'ROLE_USER');
       for (const L of us) {
         if (!isLate(L)) continue;
         const tl = Date.parse(L.time || ''), turn = turnOf(tl);
-        if (turn < 0) continue;
+        if (turn == null) continue;
         for (const U of us) {
           const tu = Date.parse(U.time || '');
           if (U !== L && !isLate(U) && tu < tl && turnOf(tu) === turn) superseded.add(U);
