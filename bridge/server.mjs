@@ -1331,7 +1331,8 @@ async function getAgentLiveState(id) {
       time: m.timestamp || '',
       immediate: m.deliveryStrategy === 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION',
     }))
-    .filter(m => m.id && m.text);
+    // 语音通话交给主代理的内部消息（电脑上不显示）：不当成你排队的消息
+    .filter(m => m.id && m.text && !/<voice_instructions>|<talker_agent_context>/.test(m.text));
   const bgTasks = extractBgTasks(u).filter(t => t.running);
   return { queued, bgTasks };
 }
