@@ -104,7 +104,8 @@ data class McpServer(val name: String, val status: String, val error: String, va
                      val toolList: List<McpTool> = emptyList())
 
 /** 对话里的一次实时语音通话记录（双方说的话；和普通消息分开存，按时间插进聊天显示）。 */
-data class VoiceLine(val user: Boolean, val text: String, val time: String)
+/** late：电脑日志确认这句是识别漏/错后补记的（null = 读不到日志，不知道） */
+data class VoiceLine(val user: Boolean, val text: String, val time: String, val late: Boolean? = null)
 data class VoiceChatRec(val startedAt: String, val stoppedAt: String, val lines: List<VoiceLine>)
 
 /**
@@ -132,6 +133,14 @@ fun dropVoiceOverlap(prev: String, cur: String): String {
     return cur
 }
 
+/** 这句是不是补记的（应放回 AI 回答前面）：有电脑日志就按日志；没有才按“AI 那句还没说完就记下了”来猜 */
+fun isLateVoiceLine(cur: VoiceLine, aiBefore: VoiceLine): Boolean {
+    cur.late?.let { return it }
+    fun t(l: VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
+    val tc = t(cur) ?: return false; val tp = t(aiBefore) ?: return false
+    return tc >= tp && tc < tp + voiceSpeakMs(aiBefore.text)
+}
+
 fun tidyVoiceLines(lines: List<VoiceLine>): List<VoiceLine> {
     fun t(l: VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
     // 先去掉“同一句被记了两次”：你的每句话和你上一句比，开头重复的去掉，去空了就整句不要
@@ -148,7 +157,7 @@ fun tidyVoiceLines(lines: List<VoiceLine>): List<VoiceLine> {
     while (i < l.size) {
         val cur = l[i]; val prev = l[i - 1]
         val tc = t(cur); val tp = t(prev)
-        if (cur.user && !prev.user && tc != null && tp != null && tc >= tp && tc < tp + voiceSpeakMs(prev.text)) {
+        if (cur.user && !prev.user && isLateVoiceLine(cur, prev)) {
             l[i - 1] = cur; l[i] = prev; i += 2
         } else i++
     }
@@ -492,7 +501,8 @@ class Api(private val prefs: Prefs) {
         return (0 until vc.length()).map { k ->
             val x = vc.getJSONObject(k); val ls = x.optJSONArray("lines") ?: JSONArray()
             VoiceChatRec(x.optString("startedAt"), x.optString("stoppedAt"),
-                (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time")) } })
+                (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time"),
+                    if (l.has("late")) l.optBoolean("late") else null) } })
         }
     }
 

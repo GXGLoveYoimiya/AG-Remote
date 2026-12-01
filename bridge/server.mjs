@@ -8,7 +8,7 @@ import tls from 'node:tls';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
 import { networkInterfaces, hostname, release } from 'node:os';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3088,6 +3088,30 @@ async function writeVoiceSettings(b) {
 }
 
 /** 这个对话里的实时语音记录（每次通话一段：开始/结束时间 + 双方说的每句话）。没有语音功能的版本返回空。 */
+/**
+ * Antigravity 语音服务日志里的事件：voice_asr_fallback = 识别漏了/错了，按 AI 实际听到的内容补记了一句；
+ * voice_barge_in = 你在 AI 说话时打断了它。手机靠这个判断哪句是补记的（要放回 AI 回答前面），
+ * 哪句是打断时说的（保持原位），不用再按时间猜。读不到日志（别的电脑）时返回 null。
+ */
+function voiceLogEvents(id) {
+  try {
+    const p = join(process.env.APPDATA || '', 'Antigravity', 'logs', 'language_server.log');
+    const size = statSync(p).size;
+    const len = Math.min(size, 6 << 20);
+    const buf = Buffer.alloc(len);
+    const fd = openSync(p, 'r');
+    try { readSync(fd, buf, 0, len, size - len); } finally { closeSync(fd); }
+    const year = new Date().getFullYear();
+    const out = [];
+    const re = /I(\d\d)(\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*[^\n]*?event (voice_asr_fallback|voice_barge_in) map\[conversation_id:([0-9a-f-]{36})/g;
+    for (const m of buf.toString('utf8').matchAll(re)) {
+      if (m[5] !== id) continue;
+      out.push({ t: new Date(`${year}-${m[1]}-${m[2]}T${m[3]}`).getTime(), kind: m[4] }); // 日志是本地时间
+    }
+    return out;
+  } catch { return null; }
+}
+
 async function getVoiceChats(id) {
   try {
     if (!ls) return [];
@@ -3095,9 +3119,17 @@ async function getVoiceChats(id) {
       { headers: { 'x-codeium-csrf-token': ls.token }, signal: AbortSignal.timeout(5000) });
     if (!r.ok) return [];
     const j = await r.json();
+    const ev = voiceLogEvents(id);
+    // 补记的那句：记录时间前后 2 秒内有 voice_asr_fallback 事件
+    const isLate = l => ev ? ev.some(e => e.kind === 'voice_asr_fallback' && Math.abs(e.t - Date.parse(l.time || '')) < 2000) : undefined;
     return (j.chats || []).filter(c => (c.lines || []).length).map(c => ({
       startedAt: c.startedAt || '', stoppedAt: c.stoppedAt || '', summary: c.summary || '',
-      lines: c.lines.map(l => ({ user: l.role === 'ROLE_USER', text: String(l.text || '').trim(), time: l.time || '' })).filter(l => l.text),
+      lines: c.lines.map(l => {
+        const user = l.role === 'ROLE_USER';
+        const o = { user, text: String(l.text || '').trim(), time: l.time || '' };
+        if (user && ev) o.late = !!isLate(l);
+        return o;
+      }).filter(l => l.text),
     }));
   } catch { return []; }
 }

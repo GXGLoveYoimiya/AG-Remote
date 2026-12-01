@@ -515,7 +515,7 @@ private fun dropCorrected(lines: List<com.local.agremote.VoiceLine>, live: List<
         val ta = t(ai); val tl = t(late)
         // 补记的改正版：记在 AI 那句还没说完时
         if (!late.user || ai.user || !prev.user || ta == null || tl == null) continue
-        if (tl < ta || tl >= ta + com.local.agremote.voiceSpeakMs(ai.text)) continue
+        if (!com.local.agremote.isLateVoiceLine(late, ai)) continue
         // 手机上对应前一句的那条，以及 AI 这句开始的时间
         val np = n(prev.text)
         val lp = live.lastOrNull { it.user && n(it.text).let { x -> x.isNotEmpty() && (np.contains(x) || x.contains(np)) } } ?: continue

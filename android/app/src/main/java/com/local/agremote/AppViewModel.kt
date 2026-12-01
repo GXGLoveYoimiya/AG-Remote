@@ -1901,9 +1901,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val call = _voiceCall.value ?: return
         call.stop()
         _voiceCall.value = null
-        val cid = call.convId.value
         refreshList()
-        if (cid != null && cid != _chat.value.id) openChat(cid) else cid?.let { reloadChat(it, full = false) }
+        viewModelScope.launch {
+            // 没打开对话时发起的通话：电脑新建了对话，结束后直接打开它（否则看起来像对话消失了）
+            val cid = call.convId.value ?: if (_chat.value.id == null) voiceLastConv() else null
+            if (cid != null && cid != _chat.value.id) openChat(cid) else cid?.let { reloadChat(it, full = false) }
+        }
     }
 
     private fun effectiveOrchestratorPlanner(): ModelInfo? {
