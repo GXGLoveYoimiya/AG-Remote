@@ -335,11 +335,38 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         }
     }
 
-    private fun upsertUser(seq: Int, text: String, interim: Boolean) {
-        if (text.isEmpty()) return
+    /** 电脑把 AI 回答之后你新说的话接在了上一句后面（同一个编号）：原编号 → (已经显示在旧气泡里的文字, 新气泡的编号) */
+    private val splits = HashMap<Int, Pair<String, Int>>()
+    private var splitSeq = 900_000_000
+
+    /** 去掉开头已经显示过的部分（识别可能顺手改了前面几个字，对不上就按长度去） */
+    private fun afterPrefix(text: String, pre: String): String =
+        (if (text.startsWith(pre)) text.substring(pre.length) else text.drop(pre.length)).trimStart('。', '，', '、', '.', ',', ' ', '？', '?')
+
+    private fun upsertUser(seq0: Int, text0: String, interim: Boolean) {
+        if (text0.isEmpty()) return
         lastInterimAt = if (interim) System.currentTimeMillis() else 0L
+        var seq = seq0; var text = text0
+        splits[seq0]?.let { (pre, ns) -> seq = ns; text = afterPrefix(text0, pre); if (text.isEmpty()) return }
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
+        if (i >= 0 && text != cur[i].text) {
+            // 这句开口之后 AI 已经回答过，而且回答开始后你又开口了：新增的内容是你回复 AI 的新话，放进新气泡
+            val ai = cur.lastOrNull { !it.user && it.at > cur[i].at }
+            val onset = ai?.let { a -> synchronized(speechOnsets) { speechOnsets.lastOrNull { it > a.at && it > lastAssignedOnset } } }
+            if (ai != null && onset != null) {
+                val pre = (splits[seq0]?.first ?: "") + cur[i].text
+                val add = afterPrefix(text0, pre)
+                if (add.isNotEmpty()) {
+                    lastAssignedOnset = onset
+                    val ns = splitSeq++
+                    splits[seq0] = pre to ns
+                    val now = System.currentTimeMillis()
+                    _lines.value = cur + Line(true, ns, add, interim, at = onset, hist = listOf(now to add))
+                    return
+                }
+            }
+        }
         _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */,
             hist = (cur[i].hist + (System.currentTimeMillis() to text)).takeLast(60)) } else cur + Line(true, seq, text, interim, hist = listOf(System.currentTimeMillis() to text), late = !interim && aiStillTalking(), at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
     }
