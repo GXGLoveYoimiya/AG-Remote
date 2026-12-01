@@ -3103,11 +3103,12 @@ function voiceLogEvents(id) {
     try { readSync(fd, buf, 0, len, size - len); } finally { closeSync(fd); }
     const year = new Date().getFullYear();
     const out = [];
-    const re = /I(\d\d)(\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*[^\n]*?event (voice_asr_fallback|voice_barge_in) map\[conversation_id:([0-9a-f-]{36})([^\n]*)/g;
+    const re = /I(\d\d)(\d\d) (\d\d:\d\d:\d\d\.\d{3})\d*[^\n]*?event (voice_asr_fallback|voice_barge_in|voice_activity) map\[conversation_id:([0-9a-f-]{36})([^\n]*)/g;
     for (const m of buf.toString('utf8').matchAll(re)) {
       if (m[5] !== id) continue;
       const heard = Number((m[6].match(/talker_heard_chars:(\d+)/) || [])[1] || 0); // AI 实际听到的内容的字节数
-      out.push({ t: new Date(`${year}-${m[1]}-${m[2]}T${m[3]}`).getTime(), kind: m[4], heard }); // 日志是本地时间
+      const turn = Number((m[6].match(/turn_index:(\d+)/) || [])[1] ?? -1); // 你的第几轮话（同一轮里可以停顿好几次）
+      out.push({ t: new Date(`${year}-${m[1]}-${m[2]}T${m[3]}`).getTime(), kind: m[4], heard, turn }); // 日志是本地时间
     }
     return out;
   } catch { return null; }
@@ -3138,9 +3139,26 @@ async function getVoiceChats(id) {
       if (best) lateTimes.add(best);
     }
     const isLate = l => lateTimes.has(Date.parse(l.time || ''));
+    // 补记的那句是 AI 对“你这一整轮话”实际听到的内容；同一轮里先前识别出来的文字就是识别错的版本，用补记的替换掉。
+    // 轮次看日志里的 voice_activity（说话开始/结束）：某句文字属于它记下之前最近的那次说话所在的轮。
+    const acts = (ev || []).filter(x => x.kind === 'voice_activity' && x.turn >= 0);
+    const turnOf = t => { let r = -1; for (const a of acts) if (a.t <= t + 300) r = a.turn; return r; };
+    const superseded = new Set();
+    for (const c of j.chats || []) {
+      const us = (c.lines || []).filter(l => l.role === 'ROLE_USER');
+      for (const L of us) {
+        if (!isLate(L)) continue;
+        const tl = Date.parse(L.time || ''), turn = turnOf(tl);
+        if (turn < 0) continue;
+        for (const U of us) {
+          const tu = Date.parse(U.time || '');
+          if (U !== L && !isLate(U) && tu < tl && turnOf(tu) === turn) superseded.add(U);
+        }
+      }
+    }
     return (j.chats || []).filter(c => (c.lines || []).length).map(c => ({
       startedAt: c.startedAt || '', stoppedAt: c.stoppedAt || '', summary: c.summary || '',
-      lines: c.lines.map(l => {
+      lines: c.lines.filter(l => !superseded.has(l)).map(l => {
         const user = l.role === 'ROLE_USER';
         const o = { user, text: String(l.text || '').trim(), time: l.time || '' };
         if (user && ev) o.late = !!isLate(l);
