@@ -127,7 +127,15 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     // 电脑还没记下的本地识别结果接在后面，你说的那条显示为半透明“发送中”
     val callConv by call.convId.collectAsState()
     val chatNow by vm.chat.collectAsState()
-    val voiceConv = callConv ?: chatNow.id
+    // 没带对话发起时电脑会新建一个：向电脑要它的 ID（否则读不到电脑保存的记录）
+    var newConv by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(callConv, chatNow.id) {
+        if (callConv == null && chatNow.id == null) repeat(10) {
+            kotlinx.coroutines.delay(1500)
+            vm.voiceLastConv()?.let { newConv = it; return@LaunchedEffect }
+        }
+    }
+    val voiceConv = callConv ?: chatNow.id ?: newConv
     var recorded by remember { mutableStateOf<List<com.local.agremote.VoiceLine>?>(null) }
     LaunchedEffect(voiceConv, phase == VoiceCall.Phase.Ended || phase == VoiceCall.Phase.Failed) {
         val id = voiceConv ?: return@LaunchedEffect
@@ -144,7 +152,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         }
     }
     val finals = remember(liveFinals, recorded) {
-        val rec = recorded ?: return@remember liveFinals
+        val rec = recorded ?: return@remember liveFinals.sortedBy { it.at } // 还没读到电脑记录时也按开口/播放时间排
         fun norm(t: String) = t.filter { it.isLetterOrDigit() }
         val recNorm = rec.map { it.user to norm(it.text) }
         // 排序时间：电脑记录的是“识别完成”的时刻，AI 回得慢时你后说的话会被记到回复后面；
@@ -167,7 +175,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
             val saved = n.isEmpty() || recNorm.any { (u, r) -> u == l.user && r.isNotEmpty() && (r.contains(n) || n.contains(r)) }
             if (!saved) out += l.copy(interim = l.user) // 用户的这条电脑还没收到：标成发送中
         }
-        out.sortedBy { it.at }
+        out.sortedBy { it.at }.also { l -> android.util.Log.i("AGVoice", "order off=$offset " + l.joinToString(" | ") { (if (it.user) "U" else "A") + "@" + it.at + ":" + it.text.take(12) }) }
     }
     val hint by call.hint.collectAsState()
     val interim = lines.lastOrNull { it.user && it.interim }?.text ?: hint?.let { tr(it) }

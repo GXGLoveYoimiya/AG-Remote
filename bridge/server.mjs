@@ -1550,6 +1550,7 @@ function captureAntigravityScreen() {
 }
 
 /** 常驻 wincap.exe daemon，把手机鼠标/拖拽/滚轮/键盘/读取编辑输入框以 <2ms 延迟发往电脑。 */
+const lastVoiceConv = new Map(); // 设备 → 最近一次语音通话的对话 ID
 const streamFlows = new Map(); // 画面流 sid → 流控状态
 let inputProc = null;
 let inputBuf = '';
@@ -2572,6 +2573,8 @@ async function dl(){
     if (path === '/api/sync' && req.method === 'GET') { await freshJetbox(); return send(res, 200, syncInfo()); }
     if (path === '/api/sync' && req.method === 'POST') { await writeSync(await readBody(req)); return send(res, 200, { ok: true }); }
     if (path === '/api/voice/config' && req.method === 'GET') return send(res, 200, await voiceConfig());
+    // 手机没带对话发起通话时，电脑端会新建对话：手机用这个查到它，好读取电脑保存的语音记录
+    if (path === '/api/voice/lastconv' && req.method === 'GET') return send(res, 200, { conversationId: lastVoiceConv.get(dev.token || dev.name || '') || '' });
     if (path === '/api/voice/settings' && req.method === 'POST') return send(res, 200, await writeVoiceSettings(await readBody(req)));
     if (path === '/api/voice/sample' && req.method === 'GET') {
       // 音色试听：转给 language_server 的 /voices/<名字>_<1-3>.mp3
@@ -3132,6 +3135,7 @@ async function handleVoiceUpgrade(req, socket, head) {
     up.on('error', close); socket.on('error', close); up.on('close', close); socket.on('close', close);
     deviceSeen.set(deviceId(dev), { at: Date.now(), ip: normIp(socket.remoteAddress || '') });
     log(`语音通话：${dev.name || ''} → 对话 ${conv}`);
+    lastVoiceConv.set(dev.token || dev.name || '', conv);
   } catch (e) {
     log('语音通话连接失败', e.message);
     fail(e.status === 503 ? 503 : 502, 'Voice Unavailable');

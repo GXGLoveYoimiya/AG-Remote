@@ -431,6 +431,8 @@ class Api(private val prefs: Prefs) {
                           val voiceChats: List<VoiceChatRec> = emptyList(), val bgTasks: List<BackgroundTaskItem> = emptyList())
 
     /** 只取这个对话的实时语音记录（电脑上实际保存的内容）。 */
+    suspend fun voiceLastConv(): String = call(req("/api/voice/lastconv").build()).optString("conversationId")
+
     suspend fun voiceChats(id: String): List<VoiceChatRec> {
         val vc = call(req("/api/conversations/$id/voicechats").build()).optJSONArray("voiceChats") ?: JSONArray()
         return (0 until vc.length()).map { k ->

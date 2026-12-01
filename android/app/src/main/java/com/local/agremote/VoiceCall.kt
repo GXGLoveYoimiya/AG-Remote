@@ -227,8 +227,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     _micLevel.value = lv
                     // 记下每次“开始说话”的时刻（安静 0.8 秒后音量起来）：识别文字要晚几秒才到，排序用这个时刻
                     val now = System.currentTimeMillis()
-                    if (lv > 0.3f) {
-                        if (now - lastVoiceAt > 800) synchronized(speechOnsets) { speechOnsets.addLast(now); while (speechOnsets.size > 20) speechOnsets.removeFirst() }
+                    if (lv > 0.3f && _aiLevel.value < 0.05f) { // AI 在说话时的声音不算你开口（外放可能收进来）
+                        if (now - lastVoiceAt > 800) synchronized(speechOnsets) { android.util.Log.i("AGVoice", "onset $now lv=$lv"); speechOnsets.addLast(now); while (speechOnsets.size > 20) speechOnsets.removeFirst() }
                         lastVoiceAt = now
                     }
                     ws?.send(micAudio(if (open) frame else silence, n))
@@ -304,12 +304,17 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     private val speechOnsets = ArrayDeque<Long>()
     @Volatile private var lastVoiceAt = 0L
 
-    /** 新的一句话：用最早一个还没对应上的“开始说话”时刻（最多往前找 30 秒），没有就用现在 */
+    @Volatile private var lastAssignedOnset = 0L
+
+    /** 新的一句话：用它出现之前最近的一次“开始说话”（30 秒内、且没被上一句用过），没有就用现在。
+     *  不用“最早的一次”：开头有一次杂音被当成开口时，后面每句都会错位到前一次 */
     private fun takeOnset(): Long {
         val now = System.currentTimeMillis()
         synchronized(speechOnsets) {
             while (speechOnsets.isNotEmpty() && now - speechOnsets.first() > 30_000) speechOnsets.removeFirst()
-            return if (speechOnsets.isNotEmpty()) speechOnsets.removeFirst() else now
+            val t = speechOnsets.lastOrNull { it > lastAssignedOnset && it <= now } ?: return now
+            lastAssignedOnset = t
+            return t
         }
     }
 
@@ -318,7 +323,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         lastInterimAt = if (interim) System.currentTimeMillis() else 0L
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
-        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim, at = takeOnset())
+        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = interim) } else cur + Line(true, seq, text, interim, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */
@@ -330,7 +335,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         val cur = _lines.value
         val last = cur.lastOrNull()
         _lines.value = if (last != null && !last.user && last.seq == seq) cur.dropLast(1) + last.copy(text = last.text + text)
-        else cur + Line(false, seq, text.trimStart(), at = System.currentTimeMillis() + queuedMs())
+        else cur + Line(false, seq, text.trimStart(), at = (System.currentTimeMillis() + queuedMs()).also { android.util.Log.i("AGVoice", "ai new seq=$seq at=$it queued=${queuedMs()} $text") })
     }
 
     private fun micAudio(pcm: ByteArray, n: Int): ByteString {

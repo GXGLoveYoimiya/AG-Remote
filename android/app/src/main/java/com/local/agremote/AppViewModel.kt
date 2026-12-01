@@ -1864,6 +1864,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun stopPreview() { previewPlayer?.release(); previewPlayer = null; _previewing.value = null }
 
     /** 开始实时语音：在当前对话里说；新对话时电脑会先建一个，通话里会告诉我们对话 ID。 */
+    suspend fun voiceLastConv(): String? = runCatching { api.voiceLastConv() }.getOrNull()?.takeIf { it.isNotBlank() }
     suspend fun loadVoiceChats(id: String): List<VoiceChatRec>? = runCatching { api.voiceChats(id) }.getOrNull()
 
     fun startVoiceCall() {
