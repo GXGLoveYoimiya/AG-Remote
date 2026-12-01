@@ -117,7 +117,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     private fun reconnectOrFinish(err: String?) {
         if (retries >= 3) { finish(err); return }
         retries++
-        showHint("连接断开，正在重连…") // 只有真的断线才提示；识别卡住的自动恢复是无声的
+        showHint("网络不稳，正在重连…") // 只有真的断线才提示；识别卡住的自动恢复是无声的
         Thread {
             Thread.sleep(600L * retries)
             if (running) {
@@ -214,6 +214,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                 if (buf == null) { _aiLevel.value = 0f; continue }
                 _aiLevel.value = level(buf, buf.size)
                 t.write(buf, 0, buf.size)
+                lastPlayAt = System.currentTimeMillis()
             }
         }, "voice-play").apply { start() }
     }
@@ -242,11 +243,16 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     _micLevel.value = lv
                     // 记下每次“开始说话”的时刻（安静 0.8 秒后音量起来）：识别文字要晚几秒才到，排序用这个时刻
                     val now = System.currentTimeMillis()
-                    if (lv > 0.3f && _aiLevel.value < 0.05f) { // AI 在说话时的声音不算你开口（外放可能收进来）
+                    // 防回声：AI 的声音正在外放时，麦克风收到的大多是它自己的回声（会被当成你说的话，还会盖掉你的话）。
+                    // 这时只有声音明显比回声大（你在打断它）才发给电脑，其余时间发静音；一旦打开就保持 0.8 秒，免得把你的话切碎
+                    val playing = playQueue.isNotEmpty() || now - lastPlayAt < 400
+                    if (playing && lv > 0.6f) gateUntil = now + 800
+                    val pass = !playing || now < gateUntil
+                    if (lv > 0.3f && pass) { // AI 外放时的回声不算你开口
                         if (now - lastVoiceAt > 800) synchronized(speechOnsets) { android.util.Log.i("AGVoice", "onset $now lv=$lv"); speechOnsets.addLast(now); while (speechOnsets.size > 20) speechOnsets.removeFirst() }
                         lastVoiceAt = now
                     }
-                    ws?.send(micAudio(if (open) frame else silence, n))
+                    ws?.send(micAudio(if (open && pass) frame else silence, n))
                 }
             } catch (_: Exception) {
             } finally {
@@ -316,6 +322,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         else -> "语音通话失败"
     }
 
+    @Volatile private var lastPlayAt = 0L   // 最近一次往扬声器写 AI 声音的时间
+    @Volatile private var gateUntil = 0L    // AI 外放时，你大声说话打开麦克风到这个时间
     private val speechOnsets = ArrayDeque<Long>()
     @Volatile private var lastVoiceAt = 0L
 
