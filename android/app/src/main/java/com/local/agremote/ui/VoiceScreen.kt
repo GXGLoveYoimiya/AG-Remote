@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -211,10 +212,12 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                 }
 
                 // 还没说完的话：斜体浮在麦克风上方
-                Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                    if (interim != null) Text(interim, style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                        maxLines = 1, modifier = Modifier.padding(horizontal = 32.dp))
+                // 说长了自动换行（最多 3 行），超出时只显示最新说的部分，不会再出现说满一行后后面看不到
+                Box(Modifier.fillMaxWidth().heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                    if (interim != null) Text(if (interim.length > 90) "…" + interim.takeLast(90) else interim,
+                        style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), textAlign = TextAlign.Center,
+                        maxLines = 3, modifier = Modifier.padding(horizontal = 32.dp))
                 }
 
                 // 大麦克风：点按静音 / 取消静音
