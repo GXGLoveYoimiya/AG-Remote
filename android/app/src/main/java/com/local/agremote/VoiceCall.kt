@@ -108,6 +108,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     private fun reconnectOrFinish(err: String?) {
         if (retries >= 3) { finish(err); return }
         retries++
+        showHint("连接断开，正在重连…") // 只有真的断线才提示；识别卡住的自动恢复是无声的
         Thread {
             Thread.sleep(600L * retries)
             if (running) { lastReconnectAt = System.currentTimeMillis(); openSocket() }
@@ -115,7 +116,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     }
 
     /** 语音识别偶尔会卡住：给了临时文字却一直不给最终结果，AI 就一直不回。
-     *  你停下来 4 秒仍没结果、AI 也没动静，就换一个新的语音会话（同一个对话），并提示再说一遍 */
+     *  你停下来 4 秒仍没结果、AI 也没动静，就换一个新的语音会话（同一个对话），不做任何提示 */
     private fun startWatchdog() {
         Thread {
             while (running) {
@@ -127,7 +128,6 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
                     lastInterimAt = 0
                     lastReconnectAt = now
                     _lines.value = _lines.value.filterNot { it.user && it.interim }
-                    showHint("刚才没听清，请再说一遍")
                     val old = ws
                     openSocket()
                     runCatching { old?.cancel() }
