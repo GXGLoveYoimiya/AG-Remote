@@ -204,11 +204,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
     // 代码框顶部停在原处，也不会先闪一帧被顶上去的画面（倒序列表默认会把它往上顶）
     val chatList = LocalChatListState.current
     val bodyH = remember { intArrayOf(0, 0) } // [预览高度, 源码高度]
-    val cardH = remember { intArrayOf(-1, -1) } // [当前高度, 切换前高度（-1=没在切换）]
-    fun toggleSource() {
-        cardH[1] = cardH[0]
-        showSource = !showSource
-    }
+    fun toggleSource() { showSource = !showSource }
     var fullSource by remember { mutableStateOf(false) } // 全屏里独立切换，不改对话里的代码框（否则它变高被顶出屏幕，全屏面板也跟着被关掉）
     val sourceView: @Composable () -> Unit = {
         SelectionContainer {
@@ -220,16 +216,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
             }
         }
     }
-    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().onSizeChanged { sz ->
-        // 布局完成、绘制之前同步补偿滚动（dispatchRawDelta 立即重新测量），这一帧画出来的就是补偿后的位置
-        val before = cardH[1]
-        cardH[0] = sz.height
-        if (before >= 0) {
-            cardH[1] = -1
-            val d = sz.height - before
-            if (d != 0) chatList?.dispatchRawDelta(d.toFloat())
-        }
-    }) {
+    Surface(color = bodyBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(
                 Modifier.fillMaxWidth().background(headBg).padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -259,7 +246,8 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                     val ps = ms.map { it.measure(c.copy(minHeight = 0)) }
                     bodyH[0] = ps[0].height; bodyH[1] = ps[1].height
                     val v = ps[if (showSource) 1 else 0] // 只放置当前显示的那个，另一个只测量不显示
-                    layout(v.width, v.height) { v.place(0, 0) }
+                    // 高度固定取两者较高的：切换源码/预览时代码框高度不变，对话列表不跳也不闪
+                    layout(v.width, maxOf(ps[0].height, ps[1].height)) { v.place(0, 0) }
                 }
             } else sourceView()
         }
