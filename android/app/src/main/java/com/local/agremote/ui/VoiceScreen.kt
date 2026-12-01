@@ -145,7 +145,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
             for (id in listOfNotNull(newConv, callConv, chatNow.id).distinct()) {
                 val chats = vm.loadVoiceChats(id) ?: continue
                 val mine = chats.filter { c -> runCatching { java.time.Instant.parse(c.startedAt).toEpochMilli() >= since }.getOrDefault(false) }
-                if (mine.isNotEmpty()) { recorded = com.local.agremote.tidyVoiceLines(mine.flatMap { it.lines }); break }
+                if (mine.isNotEmpty()) { recorded = com.local.agremote.tidyVoiceLines(dropCorrected(mine.flatMap { it.lines }, call.lines.value)); break }
             }
             if (stop) break
             kotlinx.coroutines.delay(1500)
@@ -497,4 +497,38 @@ fun VoiceSettingsCard(vm: AppViewModel) {
         }
         if (cfg.voices.isNotEmpty()) VoiceSettingsContent(vm)
     }
+}
+
+/**
+ * 你补说的一句先被识别错、电脑随后又按 AI 实际听到的内容补记了改正版时，
+ * 电脑记录里错的那段还留在前一句末尾。用手机记下的文字出现时间找出它：
+ * 在 AI 回答前几秒才冒出来的那段就是被改正的那句，去掉它，只留改正后的版本。
+ * 完全没识别出来（前一句末尾没有新冒出的内容）时什么都不删。
+ */
+private fun dropCorrected(lines: List<com.local.agremote.VoiceLine>, live: List<VoiceCall.Line>): List<com.local.agremote.VoiceLine> {
+    fun n(x: String) = x.filter { it.isLetterOrDigit() }
+    fun t(l: com.local.agremote.VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
+    fun sents(x: String) = Regex("[^。！？!?.]+[。！？!?.]*").findAll(x).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
+    val out = lines.toMutableList()
+    for (i in 2 until out.size) {
+        val late = out[i]; val ai = out[i - 1]; val prev = out[i - 2]
+        val ta = t(ai); val tl = t(late)
+        // 补记的改正版：记在 AI 那句还没说完时
+        if (!late.user || ai.user || !prev.user || ta == null || tl == null) continue
+        if (tl < ta || tl >= ta + com.local.agremote.voiceSpeakMs(ai.text)) continue
+        // 手机上对应前一句的那条，以及 AI 这句开始的时间
+        val np = n(prev.text)
+        val lp = live.lastOrNull { it.user && n(it.text).let { x -> x.isNotEmpty() && (np.contains(x) || x.contains(np)) } } ?: continue
+        val aiLive = live.firstOrNull { !it.user && n(it.text).let { x -> x.isNotEmpty() && (n(ai.text).contains(x) || x.contains(n(ai.text))) } } ?: continue
+        val before = lp.hist.lastOrNull { it.first < aiLive.seen - 3000 }?.second ?: continue
+        // AI 回答前 3 秒内才新冒出来的句子
+        val nb = n(before)
+        val fresh = sents(lp.text).filter { !nb.contains(n(it)) }
+        if (fresh.isEmpty()) continue
+        val ps = sents(prev.text).toMutableList()
+        var k = 0
+        while (k < fresh.size && ps.size > 1 && n(ps.last()) == n(fresh[fresh.size - 1 - k])) { ps.removeAt(ps.size - 1); k++ }
+        if (k > 0) out[i - 2] = prev.copy(text = ps.joinToString(" "))
+    }
+    return out
 }

@@ -33,7 +33,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     enum class Phase { Connecting, Listening, Retrying, Ended, Failed }
     /** at：这句话最早出现的时间（你开始说 / AI 开始说），用来排序 */
     data class Line(val user: Boolean, val seq: Int, val text: String, val interim: Boolean = false, val at: Long = System.currentTimeMillis(),
-                    val seen: Long = System.currentTimeMillis()) // seen：手机收到这句文字的时间（和电脑记录的“转成文字”时间对应）
+                    val seen: Long = System.currentTimeMillis(), // seen：手机收到这句文字的时间（和电脑记录的“转成文字”时间对应）
+                    val hist: List<Pair<Long, String>> = emptyList()) // 这句文字随时间的变化（用来找出 AI 回答前才冒出来、后来被改正的那段）
 
     private val _phase = MutableStateFlow(Phase.Connecting); val phase = _phase.asStateFlow()
     private val _lines = MutableStateFlow<List<Line>>(emptyList()); val lines = _lines.asStateFlow()
@@ -324,7 +325,8 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         lastInterimAt = if (interim) System.currentTimeMillis() else 0L
         val cur = _lines.value
         val i = cur.indexOfLast { it.user && it.seq == seq }
-        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim) /* 已确认说完的不会再退回识别区 */ } else cur + Line(true, seq, text, interim, at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
+        _lines.value = if (i >= 0) cur.toMutableList().also { it[i] = cur[i].copy(text = text, interim = cur[i].interim && interim /* 已确认说完的不会再退回识别区 */,
+            hist = (cur[i].hist + (System.currentTimeMillis() to text)).takeLast(60)) } else cur + Line(true, seq, text, interim, hist = listOf(System.currentTimeMillis() to text), at = takeOnset().also { android.util.Log.i("AGVoice", "user new seq=$seq at=$it now=${System.currentTimeMillis()} interim=$interim $text") })
     }
 
     /** 还在排队没播出的 AI 声音有多长（24 kHz 16 位单声道 = 48000 字节/秒）：新的一句要等它们播完才会响 */
