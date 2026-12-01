@@ -145,7 +145,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                 // 这次通话期间的所有语音记录（自动重连会在电脑上开新的一段），接在一起显示
                 val since = call.startedAt.value - 10_000
                 val mine = chats.filter { c -> runCatching { java.time.Instant.parse(c.startedAt).toEpochMilli() >= since }.getOrDefault(false) }
-                if (mine.isNotEmpty()) recorded = mine.flatMap { it.lines }
+                if (mine.isNotEmpty()) recorded = com.local.agremote.tidyVoiceLines(mine.flatMap { it.lines })
             }
             if (stop) break
             kotlinx.coroutines.delay(1500)
@@ -158,24 +158,15 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         // 排序时间：电脑记录的是“识别完成”的时刻，AI 回得慢时你后说的话会被记到回复后面；
         // 所以你的话改用手机上开始听到这句的时间，顺序和实际说话的先后一致
         fun recAt(t: String) = runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
-        // 全部换算成手机上的时间：你的话=开始说的时刻，AI 的话=它的声音在手机上开始播放的时刻（网络慢时声音会排队晚到）
-        // 这样屏幕上的顺序就是你实际听到的顺序；匹配不上的用电脑时间加上两边时钟的差
-        val matched = rec.map { l ->
-            val n = norm(l.text)
-            liveFinals.firstOrNull { it.user == l.user && norm(it.text).let { x -> x.isNotEmpty() && n.isNotEmpty() && (x.contains(n) || n.contains(x)) } }
-        }
-        val diffs = rec.indices.mapNotNull { i -> matched[i]?.let { m -> recAt(rec[i].time).takeIf { it != Long.MAX_VALUE }?.let { m.at - it } } }.sorted()
-        val offset = if (diffs.isEmpty()) 0L else diffs[diffs.size / 2]
-        val out = rec.mapIndexed { i, l ->
-            val ra = recAt(l.time)
-            VoiceCall.Line(l.user, -1 - i, l.text, at = matched[i]?.at ?: if (ra == Long.MAX_VALUE) ra else ra + offset)
-        }.toMutableList()
+        // 电脑已记下的部分：直接用整理后的电脑记录顺序（和关掉语音后对话里看到的一致）
+        val offset = 0L
+        val out = rec.mapIndexed { i, l -> VoiceCall.Line(l.user, -1 - i, l.text, at = Long.MIN_VALUE + i) }.toMutableList()
         liveFinals.forEach { l ->
             val n = norm(l.text)
             val saved = n.isEmpty() || recNorm.any { (u, r) -> u == l.user && r.isNotEmpty() && (r.contains(n) || n.contains(r)) }
             if (!saved) out += l.copy(interim = l.user) // 用户的这条电脑还没收到：标成发送中
         }
-        out.sortedBy { it.at }.also { l -> android.util.Log.i("AGVoice", "order off=$offset " + l.joinToString(" | ") { (if (it.user) "U" else "A") + "@" + it.at + ":" + it.text.take(12) }) }
+        out.sortedBy { it.at } // 电脑记录在前（保持顺序），还没记下的按开口/播放时间接在后面.also { l -> android.util.Log.i("AGVoice", "order off=$offset " + l.joinToString(" | ") { (if (it.user) "U" else "A") + "@" + it.at + ":" + it.text.take(12) }) }
     }
     val hint by call.hint.collectAsState()
     val interim = lines.lastOrNull { it.user && it.interim }?.text ?: hint?.let { tr(it) }

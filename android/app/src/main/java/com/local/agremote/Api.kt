@@ -107,6 +107,32 @@ data class McpServer(val name: String, val status: String, val error: String, va
 data class VoiceLine(val user: Boolean, val text: String, val time: String)
 data class VoiceChatRec(val startedAt: String, val stoppedAt: String, val lines: List<VoiceLine>)
 
+/**
+ * 整理电脑保存的语音记录（语音界面和对话里显示语音记录共用，两边顺序一致）：
+ * 1. 电脑记的是“转成文字”的时间，AI 听到就先回答了，你的话可能比回答晚几秒才记下；
+ *    你的一句话记在 AI 某句之后不到 3.5 秒，说明是在那句之前说的，挪到它前面。
+ * 2. 你连着说、中间 AI 没插话的几句，合成一个气泡。
+ */
+fun tidyVoiceLines(lines: List<VoiceLine>): List<VoiceLine> {
+    fun t(l: VoiceLine) = runCatching { java.time.Instant.parse(l.time).toEpochMilli() }.getOrNull()
+    val l = lines.toMutableList()
+    var i = 1
+    while (i < l.size) {
+        val cur = l[i]; val prev = l[i - 1]
+        val tc = t(cur); val tp = t(prev)
+        if (cur.user && !prev.user && tc != null && tp != null && tc - tp in 0..3500) {
+            l[i - 1] = cur; l[i] = prev; i += 2
+        } else i++
+    }
+    val out = mutableListOf<VoiceLine>()
+    for (x in l) {
+        val last = out.lastOrNull()
+        if (last != null && last.user && x.user) out[out.size - 1] = last.copy(text = last.text.trimEnd() + " " + x.text.trimStart())
+        else out += x
+    }
+    return out
+}
+
 /** 实时语音：电脑上 Antigravity 的音色列表、语速选项、当前设置（和电脑同步）。 */
 data class VoiceInfo(val name: String, val tone: String)
 data class VoiceSettings(val name: String = "", val speed: Double = 1.0, val volume: Int = 100)

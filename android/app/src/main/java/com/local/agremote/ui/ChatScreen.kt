@@ -1471,7 +1471,7 @@ private fun VoiceChatBlock(vm: AppViewModel, c: com.local.agremote.VoiceChatRec)
             Text(tr("实时语音") + (secs?.let { " · %d:%02d".format(it / 60, it % 60) } ?: ""),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        c.lines.forEach { l ->
+        com.local.agremote.tidyVoiceLines(c.lines).forEach { l ->
             if (l.user) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
                     modifier = Modifier.widthIn(max = 320.dp)) {
