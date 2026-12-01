@@ -212,7 +212,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                         LaunchedEffect(finals.size, finals.lastOrNull()?.text?.length) { listState.animateScrollToItem(finals.size - 1) }
                         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            itemsIndexed(finals, key = { i, _ -> i }) // 按位置做 key：同一个气泡从“本地识别”换成“电脑记录”时不重建、不跳动 { _, l ->
+                            itemsIndexed(finals, key = { i, _ -> i }) { _, l -> // 按位置做 key：同一个气泡从“本地识别”换成“电脑记录”时不重建、不跳动
                                 if (l.user) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(20.dp),
                                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
