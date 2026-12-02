@@ -1,5 +1,6 @@
 package com.local.agremote.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -333,11 +334,13 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                         val byCat = remember(tb.items) {
                             tb.items.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { it.tokens } }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            byCat.entries.take(4).forEach { (cat, sum) ->
+                        // 类别标签和“显示明细”放同一行（同电脑端），按钮在右边，卡片底下不再空一大块
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            byCat.entries.take(3).forEach { (cat, sum) ->
                                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                                     Text(
-                                        "$cat · ${nf.format(sum)}",
+                                        "${tr(cat)} · ${nf.format(sum)}",
                                         Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -345,11 +348,10 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                                 }
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { // 放在右下角（同电脑端）
                             TextButton(
                                 onClick = { showTokenDetails = !showTokenDetails },
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 32.dp),
                             ) {
                                 Text(if (showTokenDetails) tr("收起明细") else tr("显示 {0} 项明细", tb.items.size))
                             }
@@ -361,7 +363,7 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                                         Text(it.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Spacer(Modifier.width(8.dp))
-                                        Text(it.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(tr(it.category), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Spacer(Modifier.width(8.dp))
                                         Text("${nf.format(it.tokens)}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                                     }

@@ -1192,6 +1192,25 @@ async function getProjectDetail(pid) {
     });
   }
   tokenItems.sort((a, b) => b.tokens - a.tokens);
+  // 电脑端显示的 Token 占用来自 GetTokenBase（精确分词数、预算上限）；拿得到就用它，拿不到才用上面按文件大小的估算
+  let tokenMax = 20000;
+  try {
+    const tbR = await rpc('GetTokenBase', workspaceUris.length ? { workspaceUris } : {}, 15000);
+    const base = tbR?.customizationTokenBase;
+    if (base) {
+      const CAT = { TOKEN_TYPE_SKILLS: '技能库', TOKEN_TYPE_RULES: '规则', TOKEN_TYPE_MCP: 'MCP', TOKEN_TYPE_HOOKS: '钩子', TOKEN_TYPE_WORKFLOWS: '工作流' };
+      tokenItems.length = 0;
+      for (const g of base.groups || []) {
+        const cat = CAT[g.type] || g.name || 'other';
+        const kids = g.children || [];
+        if (kids.length) for (const k of kids) tokenItems.push({ name: k.name || '', category: cat, scope: '', pluginName: '', tokens: Number(k.numTokens) || 0 });
+        else tokenItems.push({ name: g.name || cat, category: cat, scope: '', pluginName: '', tokens: Number(g.numTokens) || 0 });
+      }
+      tokenItems.sort((a, b) => b.tokens - a.tokens);
+      usedTokens = Number(base.totalTokens) || tokenItems.reduce((n, x) => n + x.tokens, 0);
+      if (Number(tbR.customizationBudget) > 0) tokenMax = Number(tbR.customizationBudget);
+    }
+  } catch {}
 
   const skillSeen = new Set();
   const skills = [];
@@ -1235,7 +1254,7 @@ async function getProjectDetail(pid) {
     sandboxMode: typeof p.settings?.sandboxMode === 'boolean' ? p.settings.sandboxMode : null,
     autoExecutionPolicy: p.settings?.autoExecutionPolicy || '',
     grants,
-    tokenBudget: { used: usedTokens, max: 20000, items: tokenItems },
+    tokenBudget: { used: usedTokens, max: tokenMax, items: tokenItems },
     skills,
     plugins,
   };
