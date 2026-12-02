@@ -1127,6 +1127,146 @@ async function readProject(id) {
   return p;
 }
 
+function toFileUri(folder) {
+  const f = String(folder || '').trim().replace(/\\/g, '/');
+  if (!f) return '';
+  return f.startsWith('file:') ? f : 'file:///' + f.replace(/^\/+/, '');
+}
+
+async function getProjectDetail(pid) {
+  const p = await readProject(pid);
+  const rawResources = p.projectResources?.resources || [];
+  const folders = rawResources.map(x => x.folderUri ? uriPath(x.folderUri) : (x.gitFolder?.folderUri ? uriPath(x.gitFolder.folderUri) : '')).filter(Boolean);
+  const workspaceUris = rawResources.map(x => x.folderUri || x.gitFolder?.folderUri || '').filter(Boolean);
+  const sidecarId = p.sidecar?.sidecarId || '';
+  let sidecarName = sidecarId;
+  if (sidecarId) {
+    try {
+      const autos = await listAutomations();
+      const hit = autos.find(a => a.id === sidecarId || a.projectId === pid);
+      if (hit?.name) sidecarName = hit.name;
+    } catch {}
+  }
+  const pg = p.permissionGrants?.permissionGrants || {};
+  const grants = {
+    allow: Array.isArray(pg.allow) ? pg.allow.map(String) : [],
+    ask: Array.isArray(pg.ask) ? pg.ask.map(String) : [],
+    deny: Array.isArray(pg.deny) ? pg.deny.map(String) : [],
+  };
+
+  const [custRes, skillsRes, pluginsRes, jb] = await Promise.all([
+    rpc('GetCustomizationStates', workspaceUris.length ? { workspaceUris } : {}).catch(() => ({ states: [] })),
+    rpc('GetAllSkills', workspaceUris.length ? { workspaceUris } : {}).catch(() => ({ skills: [] })),
+    rpc('GetAllPlugins', {}).catch(() => ({ plugins: [] })),
+    freshJetbox().catch(() => null),
+  ]);
+
+  const tokenItems = [];
+  let usedTokens = 0;
+  for (const st of (custRes.states || [])) {
+    const status = short(st.status, 'STATUS_');
+    if (status === 'disabled' || status === 'error') continue;
+    const fp = st.path ? uriPath(st.path) : '';
+    let bytes = 0;
+    if (fp) {
+      try { if (existsSync(fp)) bytes = statSync(fp).size; } catch {}
+    }
+    const tokens = bytes > 0 ? Math.max(1, Math.ceil(bytes / 4)) : 0;
+    usedTokens += tokens;
+    tokenItems.push({
+      name: st.name || (fp ? fp.split(/[\\/]/).pop() : '') || '',
+      category: short(st.type, 'REFRESH_CUSTOMIZATION_TYPE_') || 'other',
+      scope: short(st.scope, 'SCOPE_') || 'global',
+      pluginName: st.pluginName || '',
+      tokens,
+    });
+  }
+  tokenItems.sort((a, b) => b.tokens - a.tokens);
+
+  const skillSeen = new Set();
+  const skills = [];
+  for (const sk of (skillsRes.skills || [])) {
+    const name = sk.name || '';
+    if (!name || skillSeen.has(name)) continue;
+    skillSeen.add(name);
+    const scope = sk.pluginName ? `plugin:${sk.pluginName}` : (short(sk.scope, 'SCOPE_') || (sk.isGlobal === false ? 'workspace' : 'global'));
+    skills.push({
+      name,
+      description: sk.description || '',
+      scope,
+      pluginName: sk.pluginName || '',
+      path: sk.path ? uriPath(sk.path) : '',
+    });
+  }
+
+  const jbPlugins = jb?.userConfig?.plugins || {};
+  const plugins = (pluginsRes.plugins || []).map(pl => {
+    const id = pl.id || pl.name || '';
+    const jbEntry = jbPlugins[id] || Object.values(jbPlugins).find(x => x?.installedFrom?.id === id || x?.installedFrom?.id?.endsWith('/' + id));
+    const enabled = jbEntry ? !jbEntry.disabled : (pl.enabled !== false);
+    const scope = short(pl.scope, 'SCOPE_') || 'global';
+    return {
+      id,
+      name: pl.name || id,
+      description: pl.description || '',
+      scope,
+      enabled,
+      path: pl.path ? uriPath(pl.path) : '',
+    };
+  });
+
+  return {
+    id: p.id,
+    name: p.name || '未命名项目',
+    folders,
+    sidecarId,
+    sidecarName,
+    permissionPreset: p.settings?.permissionPreset || '',
+    sandboxMode: typeof p.settings?.sandboxMode === 'boolean' ? p.settings.sandboxMode : null,
+    autoExecutionPolicy: p.settings?.autoExecutionPolicy || '',
+    grants,
+    tokenBudget: { used: usedTokens, max: 20000, items: tokenItems },
+    skills,
+    plugins,
+  };
+}
+
+async function updateProjectSettings(pid, b) {
+  const full = await readProject(pid);
+  let isRename = false;
+  if (typeof b.name === 'string' && b.name.trim()) {
+    const nextName = b.name.trim().slice(0, 100);
+    if (nextName !== full.name) { full.name = nextName; isRename = true; }
+  }
+  if (Array.isArray(b.folders)) {
+    const nonFolders = (full.projectResources?.resources || []).filter(r => !r.folderUri);
+    const folderRes = b.folders.map(toFileUri).filter(Boolean).map(uri => ({ folderUri: uri }));
+    full.projectResources = { resources: [...folderRes, ...nonFolders] };
+  }
+  if (typeof b.permissionPreset === 'string') {
+    const st = { ...(full.settings || {}) };
+    if (!b.permissionPreset || b.permissionPreset === 'AGENT_PERMISSION_PRESET_UNSPECIFIED') {
+      delete st.permissionPreset;
+    } else {
+      st.permissionPreset = b.permissionPreset;
+    }
+    full.settings = st;
+  }
+  if (b.grants && typeof b.grants === 'object') {
+    const clean = arr => Array.isArray(arr) ? arr.map(x => String(x || '').trim()).filter(Boolean) : [];
+    full.permissionGrants = {
+      ...(full.permissionGrants || {}),
+      permissionGrants: {
+        allow: clean(b.grants.allow),
+        ask: clean(b.grants.ask),
+        deny: clean(b.grants.deny),
+      },
+    };
+  }
+  await rpc('UpdateProject', { project: full, rename: isRename });
+  return await getProjectDetail(pid);
+}
+
 async function createProject(name, folder) {
   const id = randomUUID();
   const project = { id, name: String(name || '新项目').slice(0, 100) };
@@ -2788,6 +2928,9 @@ async function dl(){
       return send(res, 200, { id: await createProject(b.name, b.folder) });
     }
     const pm = path.match(/^\/api\/projects\/([0-9a-f-]{36})\/(\w+)$/);
+    if (pm && req.method === 'GET' && pm[2] === 'detail') {
+      return send(res, 200, await getProjectDetail(pm[1]));
+    }
     if (pm && req.method === 'POST') {
       const [, pid, act] = pm;
       const b = await readBody(req);
@@ -2798,6 +2941,23 @@ async function dl(){
         await rpc('UpdateProject', { project: full, rename: true });
         return send(res, 200, { ok: true });
       }
+      if (act === 'settings') {
+        return send(res, 200, await updateProjectSettings(pid, b));
+      }
+    }
+    if (path === '/api/plugins/toggle' && req.method === 'POST') {
+      const b = await readBody(req);
+      const id = String(b.id || '').trim();
+      const enabled = !!b.enabled;
+      const st = await freshJetbox();
+      const plugs = { ...(st.userConfig?.plugins || {}) };
+      const key = plugs[id] ? id : (Object.keys(plugs).find(k => plugs[k]?.installedFrom?.id === id || plugs[k]?.installedFrom?.id?.endsWith('/' + id)) || id);
+      plugs[key] = { ...(plugs[key] || {}), disabled: !enabled };
+      st.userConfig = { ...(st.userConfig || {}), plugins: plugs };
+      await rpc('JetboxWriteState', { userConfig: st.userConfig });
+      jetbox = st;
+      push({ type: 'sync', ...syncInfo(st) });
+      return send(res, 200, { ok: true });
     }
     // 对话移到某个项目（projectId 为空 = 移出项目）
     if (path === '/api/move' && req.method === 'POST') {

@@ -188,7 +188,8 @@ private fun Root(vm: AppViewModel) {
                         "hosts" -> SettingsScreen(vm, onBack = { screen = "chat" }, startPage = "hosts")
                         "automations" -> com.local.agremote.ui.AutomationsScreen(vm, onBack = { screen = "chat" }, onOpenChat = { id -> vm.openChat(id); screen = "chat" })
                         "customizations" -> com.local.agremote.ui.CustomizationsScreen(vm, onBack = { screen = "chat" })
-                        "projects" -> com.local.agremote.ui.ProjectsScreen(vm, onBack = { screen = "chat" }, onOpenChat = { screen = "chat" })
+                        "projects" -> com.local.agremote.ui.ProjectsScreen(vm, onBack = { screen = "chat" }, onOpenChat = { screen = "chat" }, onEditProject = { screen = "project:$it" })
+                        else -> if (s.startsWith("project:")) com.local.agremote.ui.ProjectSettingsScreen(vm, projectId = s.removePrefix("project:"), onBack = { screen = "chat" })
                     }
                 }
             } else {

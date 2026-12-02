@@ -345,7 +345,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    ProjectMenus(vm, proj, projMenu, onDismiss = { projMenu = false }, onNewChat = { vm.newChatInProject(proj.id); onClose() })
+                    ProjectMenus(vm, proj, projMenu, onDismiss = { projMenu = false }, onNewChat = { vm.newChatInProject(proj.id); onClose() }, onEditProject = { onOpen("project:${proj.id}") })
                     }
                 }
                 if (expanded) {

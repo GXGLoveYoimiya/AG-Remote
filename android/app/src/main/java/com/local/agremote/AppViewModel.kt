@@ -476,6 +476,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api.moveConversation(cid, projectId)
     }
 
+    private val _projectDetail = MutableStateFlow<ProjectDetail?>(null)
+    val projectDetail = _projectDetail.asStateFlow()
+    private val _projectDetailLoading = MutableStateFlow(false)
+    val projectDetailLoading = _projectDetailLoading.asStateFlow()
+
+    fun loadProjectDetail(id: String) {
+        viewModelScope.launch {
+            _projectDetailLoading.value = true
+            runCatching { api.projectDetail(id) }
+                .onSuccess { _projectDetail.value = it }
+                .onFailure { _toast.tryEmit("读取项目设置失败：" + err(it)) }
+            _projectDetailLoading.value = false
+        }
+    }
+
+    fun updateProjectSettings(
+        id: String,
+        name: String? = null,
+        folders: List<String>? = null,
+        permissionPreset: String? = null,
+        grants: ProjectGrants? = null,
+    ) {
+        viewModelScope.launch {
+            runCatching { api.updateProjectSettings(id, name, folders, permissionPreset, grants) }
+                .onSuccess {
+                    _projectDetail.value = it
+                    refreshProjects()
+                    _toast.tryEmit("已保存")
+                }
+                .onFailure { _toast.tryEmit("保存失败：" + err(it)) }
+        }
+    }
+
+    fun toggleProjectPlugin(projectId: String, pluginId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { api.togglePluginEnabled(pluginId, enabled) }
+                .onSuccess { loadProjectDetail(projectId); loadExtras() }
+                .onFailure { _toast.tryEmit("操作失败：" + err(it)) }
+        }
+    }
+
+    fun deleteProjectPlugin(projectId: String, pluginId: String) {
+        viewModelScope.launch {
+            runCatching { api.pluginAction(pluginId, "delete") }
+                .onSuccess { _toast.tryEmit("已删除"); loadProjectDetail(projectId); loadExtras() }
+                .onFailure { _toast.tryEmit("操作失败：" + err(it)) }
+        }
+    }
+
     // ---------- 自动化 ----------
     private val _automations = MutableStateFlow<List<Automation>?>(null)
     val automations = _automations.asStateFlow()

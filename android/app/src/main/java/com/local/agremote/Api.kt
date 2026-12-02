@@ -92,6 +92,35 @@ data class Skill(val name: String, val description: String, val builtin: Boolean
 
 data class Project(val id: String, val name: String, val folders: List<String>, val conversations: List<String>, val sidecar: Boolean)
 
+data class ProjectGrants(
+    val allow: List<String> = emptyList(),
+    val ask: List<String> = emptyList(),
+    val deny: List<String> = emptyList(),
+)
+
+data class TokenBudgetItem(val name: String, val category: String, val scope: String, val pluginName: String, val tokens: Int)
+
+data class TokenBudget(val used: Int = 0, val max: Int = 20000, val items: List<TokenBudgetItem> = emptyList())
+
+data class ProjectSkillItem(val name: String, val description: String, val scope: String, val pluginName: String, val path: String)
+
+data class ProjectPluginItem(val id: String, val name: String, val description: String, val scope: String, val enabled: Boolean, val path: String)
+
+data class ProjectDetail(
+    val id: String,
+    val name: String,
+    val folders: List<String> = emptyList(),
+    val sidecarId: String = "",
+    val sidecarName: String = "",
+    val permissionPreset: String = "",
+    val sandboxMode: Boolean? = null,
+    val autoExecutionPolicy: String = "",
+    val grants: ProjectGrants = ProjectGrants(),
+    val tokenBudget: TokenBudget = TokenBudget(),
+    val skills: List<ProjectSkillItem> = emptyList(),
+    val plugins: List<ProjectPluginItem> = emptyList(),
+)
+
 data class AutomationRun(val time: Long, val conversationId: String, val error: String)
 
 data class Automation(
@@ -846,6 +875,68 @@ class Api(private val prefs: Prefs) {
 
     // ---------- 项目 ----------
     private fun strs(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.getString(it) }
+
+    private fun parseProjectDetail(o: JSONObject): ProjectDetail {
+        val g = o.optJSONObject("grants") ?: JSONObject()
+        val tb = o.optJSONObject("tokenBudget") ?: JSONObject()
+        val tbItems = tb.optJSONArray("items") ?: JSONArray()
+        val sks = o.optJSONArray("skills") ?: JSONArray()
+        val pls = o.optJSONArray("plugins") ?: JSONArray()
+        val sb = if (o.has("sandboxMode") && !o.isNull("sandboxMode")) o.optBoolean("sandboxMode") else null
+        return ProjectDetail(
+            id = o.optString("id"),
+            name = o.optString("name"),
+            folders = strs(o.optJSONArray("folders")),
+            sidecarId = o.optString("sidecarId"),
+            sidecarName = o.optString("sidecarName"),
+            permissionPreset = o.optString("permissionPreset"),
+            sandboxMode = sb,
+            autoExecutionPolicy = o.optString("autoExecutionPolicy"),
+            grants = ProjectGrants(strs(g.optJSONArray("allow")), strs(g.optJSONArray("ask")), strs(g.optJSONArray("deny"))),
+            tokenBudget = TokenBudget(
+                used = tb.optInt("used", 0),
+                max = tb.optInt("max", 20000),
+                items = (0 until tbItems.length()).map { i ->
+                    val x = tbItems.getJSONObject(i)
+                    TokenBudgetItem(x.optString("name"), x.optString("category"), x.optString("scope"), x.optString("pluginName"), x.optInt("tokens"))
+                },
+            ),
+            skills = (0 until sks.length()).map { i ->
+                val x = sks.getJSONObject(i)
+                ProjectSkillItem(x.optString("name"), x.optString("description"), x.optString("scope"), x.optString("pluginName"), x.optString("path"))
+            },
+            plugins = (0 until pls.length()).map { i ->
+                val x = pls.getJSONObject(i)
+                ProjectPluginItem(x.optString("id"), x.optString("name"), x.optString("description"), x.optString("scope"), x.optBoolean("enabled", true), x.optString("path"))
+            },
+        )
+    }
+
+    suspend fun projectDetail(id: String): ProjectDetail = parseProjectDetail(call(req("/api/projects/$id/detail").build()))
+
+    suspend fun updateProjectSettings(
+        id: String,
+        name: String? = null,
+        folders: List<String>? = null,
+        permissionPreset: String? = null,
+        grants: ProjectGrants? = null,
+    ): ProjectDetail {
+        val b = JSONObject()
+        name?.let { b.put("name", it) }
+        folders?.let { f -> b.put("folders", JSONArray().also { a -> f.forEach { a.put(it) } }) }
+        permissionPreset?.let { b.put("permissionPreset", it) }
+        grants?.let { g ->
+            b.put("grants", JSONObject()
+                .put("allow", JSONArray().also { a -> g.allow.forEach { a.put(it) } })
+                .put("ask", JSONArray().also { a -> g.ask.forEach { a.put(it) } })
+                .put("deny", JSONArray().also { a -> g.deny.forEach { a.put(it) } }))
+        }
+        return parseProjectDetail(post("/api/projects/$id/settings", b))
+    }
+
+    suspend fun togglePluginEnabled(id: String, enabled: Boolean) {
+        post("/api/plugins/toggle", JSONObject().put("id", id).put("enabled", enabled))
+    }
 
     suspend fun projects(): List<Project> {
         val a = call(req("/api/projects").build()).optJSONArray("projects") ?: JSONArray()

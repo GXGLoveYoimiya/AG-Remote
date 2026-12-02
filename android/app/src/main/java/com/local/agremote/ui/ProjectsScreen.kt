@@ -55,7 +55,7 @@ import com.local.agremote.Project
  * 点一个项目直接进入这个项目里的新对话；长按可以重命名、删除。
  */
 @Composable
-fun ProjectsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenChat: () -> Unit) {
+fun ProjectsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenChat: () -> Unit, onEditProject: (String) -> Unit = {}) {
     val projects by vm.projects.collectAsState()
     val list by vm.list.collectAsState()
     val active = list.filter { !it.archived }
@@ -95,7 +95,7 @@ fun ProjectsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenChat: () -> Unit)
                     CardGroup {
                         hits.forEachIndexed { i, p ->
                             if (i > 0) CardDivider()
-                            ProjectItem(vm, p, active.count { it.id in p.conversations }) { vm.newChatInProject(p.id); onOpenChat() }
+                            ProjectItem(vm, p, active.count { it.id in p.conversations }, onEditProject = { onEditProject(p.id) }) { vm.newChatInProject(p.id); onOpenChat() }
                         }
                     }
                 }
@@ -111,7 +111,7 @@ fun ProjectsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenChat: () -> Unit)
 /** 一个项目：图标 + 名字（+ 电脑上的文件夹）+ 对话数；长按重命名/删除。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectItem(vm: AppViewModel, p: Project, count: Int, onClick: () -> Unit) {
+private fun ProjectItem(vm: AppViewModel, p: Project, count: Int, onEditProject: () -> Unit, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     Box {
@@ -131,26 +131,29 @@ private fun ProjectItem(vm: AppViewModel, p: Project, count: Int, onClick: () ->
             }
             if (count > 0) Text("$count", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        ProjectMenus(vm, p, menu, onDismiss = { menu = false })
+        ProjectMenus(vm, p, menu, onDismiss = { menu = false }, onEditProject = onEditProject)
     }
 }
 
-/** 项目的长按菜单：在项目中新建对话、重命名、删除（项目页和侧边栏共用） */
+/** 项目的长按菜单：在项目中新建对话、编辑项目、删除（项目页和侧边栏共用） */
 @Composable
-internal fun ProjectMenus(vm: AppViewModel, p: Project, expanded: Boolean, onDismiss: () -> Unit, onNewChat: (() -> Unit)? = null) {
-    var renaming by remember(p.id) { mutableStateOf(false) }
+internal fun ProjectMenus(
+    vm: AppViewModel,
+    p: Project,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onNewChat: (() -> Unit)? = null,
+    onEditProject: (() -> Unit)? = null,
+) {
     var deleting by remember(p.id) { mutableStateOf(false) }
     DropdownMenu(expanded, onDismiss, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
         if (onNewChat != null) DropdownMenuItem(text = { Text(tr("在项目中新建对话")) }, leadingIcon = { Icon(Icons.Rounded.Add, null) },
             onClick = { onDismiss(); onNewChat() })
-        DropdownMenuItem(text = { Text(tr("重命名")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-            onClick = { onDismiss(); renaming = true })
+        if (onEditProject != null) DropdownMenuItem(text = { Text(tr("编辑项目")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+            onClick = { onDismiss(); onEditProject() })
         DropdownMenuItem(text = { Text(tr("删除项目"), color = MaterialTheme.colorScheme.error) },
             leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
             onClick = { onDismiss(); deleting = true })
-    }
-    if (renaming) ProjectDialog(tr("重命名项目"), p.name, showFolder = false, onDismiss = { renaming = false }) { n, _ ->
-        renaming = false; vm.renameProject(p.id, n)
     }
     if (deleting) AppAlertDialog(
         onDismissRequest = { deleting = false },
