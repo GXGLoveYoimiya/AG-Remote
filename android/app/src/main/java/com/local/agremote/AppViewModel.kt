@@ -475,6 +475,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { _toast.tryEmit("保存失败：" + err(it)); onDone(false) }
         }
     }
+    /** 立即运行一次自动化（不用等到设定的时间） */
+    fun runAutomationNow(id: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching { api.automationAction(id, "run") }
+                .onSuccess { _toast.tryEmit("已开始运行"); kotlinx.coroutines.delay(2500); onDone() }
+                .onFailure { _toast.tryEmit("操作失败：" + err(it)) }
+        }
+    }
+
+    suspend fun automationRuns(id: String): List<AutomationRun>? = runCatching { api.automationRuns(id) }.getOrNull()
+
+    /** 停止某个子代理（连它的后台任务一起停），然后刷新概览 */
+    fun stopSubagent(subId: String, ownerId: String) {
+        viewModelScope.launch {
+            runCatching { api.cancel(subId, killBackgroundTasks = true) }
+                .onSuccess { _toast.tryEmit("已停止子代理") }
+                .onFailure { _toast.tryEmit("操作失败：" + err(it)) }
+            kotlinx.coroutines.delay(800)
+            loadOverview(ownerId)
+        }
+    }
+
     fun automationAction(id: String, action: String) {
         viewModelScope.launch {
             runCatching { api.automationAction(id, action) }.onFailure { _toast.tryEmit("操作失败：" + err(it)) }

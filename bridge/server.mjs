@@ -1751,8 +1751,8 @@ async function newConversation(text, model, attachments, preset, projectId, ment
   return cid;
 }
 
-async function cancel(id) {
-  await rpc('CancelCascadeInvocation', { cascadeId: id });
+async function cancel(id, killBackgroundTasks = false) {
+  await rpc('CancelCascadeInvocation', killBackgroundTasks ? { cascadeId: id, killBackgroundTasks: true } : { cascadeId: id });
 }
 
 // 回应 agent 等你确认的操作
@@ -2673,9 +2673,21 @@ async function dl(){
     // 自动化
     if (path === '/api/automations' && req.method === 'GET') return send(res, 200, { automations: await listAutomations() });
     if (path === '/api/automations' && req.method === 'POST') return send(res, 200, { id: await saveAutomation(await readBody(req)) });
-    const am = path.match(/^\/api\/automations\/([\w.\/-]+)\/(enable|disable|delete|restart)$/);
+    // 运行记录：每次运行会新开一个对话（和电脑端 Antigravity 的自动化记录一样，来自 GetSidecarEvents）
+    const ar = path.match(/^\/api\/automations\/([\w.\/-]+)\/runs$/);
+    if (ar && req.method === 'GET') {
+      const r = await rpc('GetSidecarEvents', { sidecarId: ar[1] }, 15000);
+      const runs = (r.events || []).map(e => ({
+        time: Number(e.timestampMs || e.commandInvocationTimestampMs || 0),
+        conversationId: e.payload?.newConversation?.conversationId || '',
+        error: e.error || '',
+      })).filter(x => x.conversationId || x.error).sort((a, b) => b.time - a.time).slice(0, 30);
+      return send(res, 200, { runs });
+    }
+    const am = path.match(/^\/api\/automations\/([\w.\/-]+)\/(enable|disable|delete|restart|run)$/);
     if (am && req.method === 'POST') {
-      await rpc('ManageSidecar', { sidecarId: am[1], action: 'SIDECAR_ACTION_' + am[2].toUpperCase() });
+      // run = 立即运行一次（电脑端 Antigravity 的 “Run now”）
+      await rpc('ManageSidecar', { sidecarId: am[1], action: am[2] === 'run' ? 'SIDECAR_ACTION_RUN_NOW' : 'SIDECAR_ACTION_' + am[2].toUpperCase() });
       return send(res, 200, { ok: true });
     }
 
@@ -2957,7 +2969,8 @@ async function dl(){
           push({ type: 'changed', ids: [id] });
           return send(res, 200, { ok: true });
         }
-        if (action === 'cancel') { await cancel(id); return send(res, 200, { ok: true }); }
+        // 停止子代理时连它的后台任务一起停（同电脑端 Antigravity 的 “Stop subagent”）
+        if (action === 'cancel') { await cancel(id, /[?&]kill=1/.test(req.url || '')); return send(res, 200, { ok: true }); }
         if (action === 'sendQueued') {
           const mid = String(b.messageId || '');
           const text = String(b.text || '');

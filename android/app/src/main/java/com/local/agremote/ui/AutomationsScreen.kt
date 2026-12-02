@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -97,7 +98,7 @@ fun weekdayName(d: Int): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AutomationsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun AutomationsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenChat: (String) -> Unit = {}) {
     val list by vm.automations.collectAsState()
     var editing by remember { mutableStateOf<Automation?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -148,12 +149,12 @@ fun AutomationsScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
     }
 
-    if (creating || editing != null) AutomationEditor(vm, editing) { creating = false; editing = null }
+    if (creating || editing != null) AutomationEditor(vm, editing, onOpenChat) { creating = false; editing = null }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AutomationEditor(vm: AppViewModel, a: Automation?, onClose: () -> Unit) {
+private fun AutomationEditor(vm: AppViewModel, a: Automation?, onOpenChat: (String) -> Unit, onClose: () -> Unit) {
     // 从已有的 cron 里尽量还原出表单
     val parts = a?.schedule?.split(Regex("\\s+"))?.filterNot { it.startsWith("CRON_TZ=") } ?: emptyList()
     val initMin = parts.getOrNull(0)?.toIntOrNull() ?: 0
@@ -226,6 +227,7 @@ private fun AutomationEditor(vm: AppViewModel, a: Automation?, onClose: () -> Un
                 enabled = !busy && prompt.isNotBlank() && (mode != "weekly" || days.isNotEmpty()),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(tr("保存")) }
+            if (a != null) AutomationRuns(vm, a, onOpenChat = { id -> onClose(); onOpenChat(id) })
         }
     }
 
@@ -237,6 +239,36 @@ private fun AutomationEditor(vm: AppViewModel, a: Automation?, onClose: () -> Un
             Text(tr("删除"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("取消")) } },
     )
+}
+
+/** 已有自动化：立即运行一次 + 运行记录（每次运行开出的对话，点开看） */
+@Composable
+private fun AutomationRuns(vm: AppViewModel, a: Automation, onOpenChat: (String) -> Unit) {
+    var runs by remember { mutableStateOf<List<com.local.agremote.AutomationRun>?>(null) }
+    var reload by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(a.id, reload) { runs = vm.automationRuns(a.id) ?: emptyList() }
+    val convs by vm.list.collectAsState()
+    androidx.compose.material3.OutlinedButton(onClick = { vm.runAutomationNow(a.id) { reload++ } }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+        Icon(androidx.compose.material.icons.Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("立即运行"))
+    }
+    Text(tr("运行记录"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val l = runs
+    when {
+        l == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        l.isEmpty() -> Text(tr("还没有运行过"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> CardGroup {
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")
+            l.forEachIndexed { i, r ->
+                if (i > 0) CardDivider()
+                val time = if (r.time > 0) java.time.Instant.ofEpochMilli(r.time).atZone(java.time.ZoneId.systemDefault()).format(fmt) else ""
+                val title = convs.firstOrNull { it.id == r.conversationId }?.title?.takeIf { it.isNotBlank() }
+                ListRow(title ?: time, desc = if (r.error.isNotBlank()) r.error else if (title != null) time else null,
+                    titleColor = if (r.error.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    end = if (r.conversationId.isNotBlank()) RowEnd.Chevron else RowEnd.None,
+                    onClick = if (r.conversationId.isNotBlank()) ({ onOpenChat(r.conversationId) }) else null)
+            }
+        }
+    }
 }
 
 /** 选时间：两列上下滑动的滚轮（时 : 分），中间高亮的一格就是选中的值；hour 为 null 时只显示分钟。 */

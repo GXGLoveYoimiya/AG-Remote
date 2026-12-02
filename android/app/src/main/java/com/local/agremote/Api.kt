@@ -78,6 +78,8 @@ data class Skill(val name: String, val description: String, val builtin: Boolean
 
 data class Project(val id: String, val name: String, val folders: List<String>, val conversations: List<String>, val sidecar: Boolean)
 
+data class AutomationRun(val time: Long, val conversationId: String, val error: String)
+
 data class Automation(
     val id: String, val name: String, val description: String, val schedule: String, val prompt: String,
     val enabled: Boolean, val status: String, val error: String,
@@ -628,7 +630,9 @@ class Api(private val prefs: Prefs) {
     suspend fun mcpTool(server: String, tool: String, enabled: Boolean) {
         post("/api/mcp/tool", JSONObject().put("server", server).put("tool", tool).put("enabled", enabled))
     }
-    suspend fun cancel(id: String) { post("/api/conversations/$id/cancel", JSONObject()) }
+    suspend fun cancel(id: String, killBackgroundTasks: Boolean = false) {
+        post("/api/conversations/$id/cancel" + if (killBackgroundTasks) "?kill=1" else "", JSONObject())
+    }
     suspend fun sendQueued(id: String, messageId: String, text: String) {
         post("/api/conversations/$id/sendQueued", JSONObject().put("messageId", messageId).put("text", text))
     }
@@ -808,6 +812,12 @@ class Api(private val prefs: Prefs) {
         post("/api/automations", JSONObject().put("id", id ?: "").put("name", name).put("schedule", schedule)
             .put("prompt", prompt).put("model", model)).getString("id")
     suspend fun automationAction(id: String, action: String) { post("/api/automations/$id/$action", JSONObject()) }
+
+    /** 自动化的运行记录（新的在前）：时间、开出的对话、出错信息 */
+    suspend fun automationRuns(id: String): List<AutomationRun> {
+        val a = call(req("/api/automations/$id/runs").build()).optJSONArray("runs") ?: JSONArray()
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { AutomationRun(it.optLong("time"), it.optString("conversationId"), it.optString("error")) }
+    }
 
     // ---------- 插件 ----------
     suspend fun plugins(): Pair<List<Plugin>, List<Plugin>> {

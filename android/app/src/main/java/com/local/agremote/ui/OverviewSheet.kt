@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
@@ -273,7 +274,13 @@ fun OverviewSheet(
                                 if (sa.killed) tr("已中止") else if (isRunning(sa.status)) tr("运行中") else tr("已完成"),
                             ).joinToString(" · ")
                             ListRow(sa.role, desc = sub, end = RowEnd.Chevron,
-                                trailing = if (isRunning(sa.status)) ({ StatusDot(true) }) else null) {
+                                trailing = if (isRunning(sa.status) && !sa.killed) ({
+                                    // 运行中的子代理可以单独停止（同电脑端 Antigravity 的 “Stop subagent”）
+                                    androidx.compose.material3.IconButton(onClick = { vm.stopSubagent(sa.id, chatId) }, modifier = Modifier.size(36.dp)) {
+                                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.StopCircle, tr("停止子代理"),
+                                            tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }) else null) {
                                 subOwner = chatId
                                 vm.freezeMain()
                                 vm.openSubagent(sa.id, sa.role, fromOverview = false)
