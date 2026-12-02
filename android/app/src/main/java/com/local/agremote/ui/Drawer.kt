@@ -41,7 +41,8 @@ import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -58,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -103,7 +105,33 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
     val link by vm.link.collectAsState()
     val chat by vm.chat.collectAsState()
     val projects by vm.projects.collectAsState()
+    val convSort by vm.convSort.collectAsState()
+    val convFilterUnread by vm.convFilterUnread.collectAsState()
+    val groups by vm.groups.collectAsState()
+    val groupNameMap = remember(groups) { groups.associate { it.id to it.name } }
     val active = list.filter { !it.archived }
+    val sidecarConvIds = remember(projects) {
+        projects.filter { it.sidecar }.flatMapTo(HashSet()) { it.conversations }
+    }
+    val nonSidecarProjects = remember(projects) { projects.filter { !it.sidecar } }
+    val projectConvIds = remember(nonSidecarProjects) {
+        nonSidecarProjects.flatMapTo(HashSet()) { it.conversations }
+    }
+    val filteredSorted = remember(active, convSort, convFilterUnread) {
+        val f = if (convFilterUnread) active.filter { it.unread } else active
+        if (convSort == "last_user_prompt") {
+            f.sortedByDescending { it.lastPrompt.ifBlank { it.updated } }
+        } else {
+            f.sortedByDescending { it.updated }
+        }
+    }
+    val pinnedConvs = remember(filteredSorted) { filteredSorted.filter { it.pinned } }
+    val standaloneConvs = remember(filteredSorted, projectConvIds) {
+        filteredSorted.filter { !it.pinned && it.id !in projectConvIds }
+    }
+    val expandedProjects = remember { mutableStateMapOf<String, Boolean>() }
+    var sortMenu by remember { mutableStateOf(false) }
+    var creatingProject by remember { mutableStateOf(false) }
 
     val hosts by vm.hosts.collectAsState()
     val activeHostId by vm.activeHostId.collectAsState()
@@ -155,19 +183,156 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
         val listLoading by vm.listLoading.collectAsState()
         val listHasMore by vm.listHasMore.collectAsState()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 80.dp)) {
-            item {
-                DrawerRow(Icons.Outlined.Inventory2, tr("项目")) { onOpen("projects") }
+            item(key = "drawer_nav") {
                 DrawerRow(Icons.Rounded.Schedule, tr("自动化")) { onOpen("automations") }
                 DrawerRow(Icons.Rounded.Extension, tr("自定义扩展")) { onOpen("customizations") }
             }
-            // 历史会话（全部对话，项目里的也在；按项目看在“项目”页）
-            item {
-                HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                Text(tr("历史会话"), Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 置顶会话
+            if (pinnedConvs.isNotEmpty()) {
+                item(key = "sec_pinned") {
+                    HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Text(tr("置顶会话"), Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(pinnedConvs, key = { "pin_${it.id}" }) { c ->
+                    ConvItem(
+                        vm = vm, c = c, selected = c.id == chat.id,
+                        isAuto = c.isAutomation || c.id in sidecarConvIds,
+                        timeIso = if (convSort == "last_user_prompt") c.lastPrompt.ifBlank { c.updated } else c.updated,
+                        groupTag = groupNameMap[c.groupId],
+                    ) { vm.openChat(c.id); onClose() }
+                }
             }
-            items(active, key = { it.id }) { c ->
-                ConvItem(vm, c, selected = c.id == chat.id) { vm.openChat(c.id); onClose() }
+            // 项目列表（带排序/筛选与新建项目按钮，可展开查看项目下对话）
+            item(key = "sec_projects") {
+                HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        tr("项目列表"),
+                        Modifier.weight(1f).clickable { onOpen("projects") },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Box {
+                        val filterActive = convFilterUnread || convSort != "last_updated"
+                        IconButton(onClick = { sortMenu = true }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.Tune, tr("排序与筛选"), Modifier.size(18.dp),
+                                tint = if (filterActive) accentText() else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DropdownMenu(sortMenu, { sortMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = sheetCardColor()) {
+                            Text(tr("排序方式"), Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            DropdownMenuItem(
+                                text = { Text(tr("最近更新")) },
+                                trailingIcon = { if (convSort == "last_updated") Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
+                                onClick = { sortMenu = false; vm.setConvSort("last_updated") },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(tr("最近提问")) },
+                                trailingIcon = { if (convSort == "last_user_prompt") Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
+                                onClick = { sortMenu = false; vm.setConvSort("last_user_prompt") },
+                            )
+                            HorizontalDivider()
+                            Text(tr("筛选"), Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            DropdownMenuItem(
+                                text = { Text(tr("仅看未读")) },
+                                trailingIcon = { if (convFilterUnread) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
+                                onClick = { sortMenu = false; vm.setConvFilterUnread(!convFilterUnread) },
+                            )
+                        }
+                    }
+                    IconButton(onClick = { creatingProject = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.CreateNewFolder, tr("新建项目"), Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            nonSidecarProjects.forEach { proj ->
+                val projConvs = filteredSorted.filter { it.id in proj.conversations }
+                val expanded = expandedProjects[proj.id] == true
+                item(key = "proj_hdr_${proj.id}") {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .clickable { expandedProjects[proj.id] = !expanded }
+                            .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (expanded) Icons.Rounded.ExpandMore else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            if (expanded) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
+                            null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(proj.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (projConvs.isNotEmpty()) {
+                            Text("${projConvs.size}", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 2.dp))
+                        }
+                        IconButton(
+                            onClick = { vm.newChatInProject(proj.id); onClose() },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, tr("在项目中新建对话"), Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (expanded) {
+                    if (projConvs.isEmpty()) {
+                        item(key = "proj_empty_${proj.id}") {
+                            Text(
+                                tr("还没有对话"),
+                                Modifier.padding(start = 36.dp, top = 4.dp, bottom = 6.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(projConvs, key = { "proj_${proj.id}_${it.id}" }) { c ->
+                            ConvItem(
+                                vm = vm, c = c, selected = c.id == chat.id,
+                                isAuto = c.isAutomation || c.id in sidecarConvIds,
+                                timeIso = if (convSort == "last_user_prompt") c.lastPrompt.ifBlank { c.updated } else c.updated,
+                                groupTag = groupNameMap[c.groupId],
+                                indent = 16.dp,
+                            ) { vm.openChat(c.id); onClose() }
+                        }
+                    }
+                }
+            }
+            // 会话列表（不属于任何项目的对话）
+            item(key = "sec_convs") {
+                HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(tr("会话列表"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { vm.newChat(); onClose() }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Add, tr("新建对话"), Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            items(standaloneConvs, key = { it.id }) { c ->
+                ConvItem(
+                    vm = vm, c = c, selected = c.id == chat.id,
+                    isAuto = c.isAutomation || c.id in sidecarConvIds,
+                    timeIso = if (convSort == "last_user_prompt") c.lastPrompt.ifBlank { c.updated } else c.updated,
+                    groupTag = groupNameMap[c.groupId],
+                ) { vm.openChat(c.id); onClose() }
             }
             if (active.isEmpty() && listLoading) {
                 item(key = "drawer_loading") {
@@ -182,9 +347,13 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                         androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.2.dp)
                     }
                 }
-            } else if (active.isEmpty()) {
-                item {
-                    Text(tr("还没有对话"), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (standaloneConvs.isEmpty() && pinnedConvs.isEmpty()) {
+                item(key = "drawer_empty") {
+                    Text(
+                        if (convFilterUnread) tr("没有未读对话") else tr("还没有对话"),
+                        Modifier.padding(12.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -216,6 +385,15 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
             }
         }
         }
+    }
+    if (creatingProject) {
+        ProjectDialog(
+            title = tr("新建项目"),
+            initName = "",
+            showFolder = true,
+            onDismiss = { creatingProject = false },
+            onOk = { n, f -> creatingProject = false; vm.createProject(n, f) },
+        )
     }
 }
 
@@ -252,30 +430,60 @@ internal fun ProjectDialog(title: String, initName: String, showFolder: Boolean,
     )
 }
 
+private fun shortRelTime(iso: String): String {
+    val t = runCatching { java.time.Instant.parse(iso).toEpochMilli() }.getOrNull() ?: return ""
+    val d = ((System.currentTimeMillis() - t) / 1000).coerceAtLeast(0)
+    return when {
+        d < 60 -> "1m"
+        d < 3600 -> "${d / 60}m"
+        d < 86400 -> "${d / 3600}h"
+        d < 86400 * 30 -> "${d / 86400}d"
+        else -> "${d / (86400 * 30)}mo"
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConvItem(vm: AppViewModel, c: Conversation, selected: Boolean, onClick: () -> Unit) {
+private fun ConvItem(
+    vm: AppViewModel,
+    c: Conversation,
+    selected: Boolean,
+    isAuto: Boolean = false,
+    timeIso: String = c.updated,
+    groupTag: String? = null,
+    indent: androidx.compose.ui.unit.Dp = 0.dp,
+    onClick: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val running = isRunning(c.status)
+    val hasStatusDot = c.waiting || running || c.unread
 
     Box {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        Row(Modifier.fillMaxWidth().padding(start = indent).clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true })
-            .padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(c.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (c.unread) FontWeight.SemiBold else FontWeight.Normal)
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (isAuto) {
+                Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (c.unread) FontWeight.SemiBold else FontWeight.Normal)
+                if (!groupTag.isNullOrBlank()) {
+                    Text(groupTag, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Spacer(Modifier.width(8.dp))
-            // 右侧：距上次聊天多久（刚刚 / 5 分钟前 / 2 小时前…），后面跟状态标记
-            Text(relTime(c.updated), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            if (c.waiting || isRunning(c.status) || c.unread || c.pinned) Spacer(Modifier.width(8.dp))
-            when {
-                c.waiting -> Icon(Icons.Rounded.TouchApp, "等待确认", Modifier.size(16.dp), tint = Amber)
-                running -> StatusDot(true)
-                c.unread -> Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                c.pinned -> Icon(Icons.Rounded.PushPin, "已置顶", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
+            // 右侧：有未读/运行中/待确认时显示主题强调色圆点，否则显示紧凑相对时间（如 2h、5d、3d）
+            if (hasStatusDot) {
+                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            } else {
+                Text(shortRelTime(timeIso), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
         ConvActionMenus(vm, c, expanded = menu, onDismiss = { menu = false })
@@ -296,7 +504,9 @@ fun ConvActionMenus(
     var subMenu by remember(c.id) { mutableStateOf<String?>(null) }
     var renaming by remember(c.id) { mutableStateOf(false) }
     var deleting by remember(c.id) { mutableStateOf(false) }
+    var creatingGroup by remember(c.id) { mutableStateOf(false) }
     val projects by vm.projects.collectAsState()
+    val groups by vm.groups.collectAsState()
 
     // 每次打开菜单时从一级菜单开始（关闭时不立即重置，避免淡出期间画面回滑）
     LaunchedEffect(expanded) { if (expanded) subMenu = null }
@@ -342,6 +552,9 @@ fun ConvActionMenus(
                         DropdownMenuItem(text = { Text(tr("移动到项目")) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
                             trailingIcon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
                             onClick = { subMenu = "move" })
+                        DropdownMenuItem(text = { Text(tr("移动到分组")) }, leadingIcon = { Icon(Icons.Rounded.Widgets, null) },
+                            trailingIcon = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
+                            onClick = { subMenu = "group" })
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text(tr("归档")) }, leadingIcon = { Icon(Icons.Rounded.Archive, null) },
                             onClick = { onDismiss(); vm.setArchived(c.id, true) })
@@ -376,9 +589,53 @@ fun ConvActionMenus(
                         if (projects.none { !it.sidecar }) DropdownMenuItem(text = { Text(tr("还没有项目")) }, enabled = false, onClick = {})
                         if (cur != null) DropdownMenuItem(text = { Text(tr("移出项目")) }, onClick = { onDismiss(); vm.moveConversation(c.id, "") })
                     }
+                    "group" -> {
+                        DropdownMenuItem(
+                            text = { Text(tr("移动到分组"), fontWeight = FontWeight.Medium) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null) },
+                            onClick = { subMenu = null },
+                        )
+                        HorizontalDivider()
+                        groups.forEach { g ->
+                            val isCur = c.groupId == g.id
+                            DropdownMenuItem(
+                                text = { Text(g.name) },
+                                leadingIcon = { Icon(Icons.Rounded.Folder, null) },
+                                trailingIcon = { if (isCur) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                                onClick = { onDismiss(); vm.moveToGroup(c.id, if (isCur) "" else g.id) },
+                            )
+                        }
+                        if (groups.isNotEmpty()) HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text(tr("新建分组")) },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                            onClick = { onDismiss(); creatingGroup = true },
+                        )
+                        if (c.groupId.isNotBlank()) {
+                            DropdownMenuItem(
+                                text = { Text(tr("移出分组")) },
+                                onClick = { onDismiss(); vm.moveToGroup(c.id, "") },
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (creatingGroup) {
+        var gn by remember { mutableStateOf("") }
+        AppAlertDialog(
+            onDismissRequest = { creatingGroup = false },
+            title = { Text(tr("新建分组")) },
+            text = { OutlinedTextField(gn, { gn = it }, singleLine = true, label = { Text(tr("名称")) }) },
+            confirmButton = {
+                TextButton(onClick = { creatingGroup = false; vm.createGroup(gn.trim(), moveCid = c.id) }, enabled = gn.isNotBlank()) {
+                    Text(tr("创建"))
+                }
+            },
+            dismissButton = { TextButton(onClick = { creatingGroup = false }) { Text(tr("取消")) } },
+        )
     }
 
     if (renaming) {

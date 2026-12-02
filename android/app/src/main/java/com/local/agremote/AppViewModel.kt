@@ -40,6 +40,7 @@ data class ChatState(
     val pendingBase: Int = 0, // 发送时已有的用户消息条数
     val voiceChats: List<VoiceChatRec> = emptyList(), // 这个对话里的实时语音记录
     val bgTasks: List<BackgroundTaskItem> = emptyList(), // 运行中的后台任务
+    val planArtifacts: List<PlanArtifact> = emptyList(), // 待用户确认执行的计划产物（requestFeedback == true）
 )
 
 data class ParentEntry(val id: String, val reopenOverview: Boolean = false)
@@ -510,6 +511,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 一键停止整棵对话树（含全部子代理，对应电脑端 Stop All Subagents） */
+    fun stopAllSubagents(ownerId: String) {
+        viewModelScope.launch {
+            runCatching { api.forceStopTree(ownerId) }
+                .onSuccess { _toast.tryEmit("已停止全部子代理") }
+                .onFailure { _toast.tryEmit("操作失败：" + err(it)) }
+            kotlinx.coroutines.delay(800)
+            loadOverview(ownerId)
+            refreshList()
+        }
+    }
+
+    /** 计划产物一键“继续执行”（对应电脑端 Proceed with Plan） */
+    fun proceedPlan(artifactUri: String, convId: String? = null) {
+        val id = convId ?: _chat.value.id ?: return
+        viewModelScope.launch {
+            runCatching { api.proceedPlan(id, artifactUri) }
+                .onSuccess {
+                    if (_chat.value.id == id) {
+                        _chat.value = _chat.value.copy(planArtifacts = _chat.value.planArtifacts.filterNot { it.uri == artifactUri })
+                    }
+                    _toast.tryEmit("已继续执行计划")
+                    reloadChat(id, full = false)
+                    loadOverview(id)
+                }
+                .onFailure { _toast.tryEmit("操作失败：" + err(it)) }
+        }
+    }
+
     fun automationAction(id: String, action: String) {
         viewModelScope.launch {
             runCatching { api.automationAction(id, action) }.onFailure { _toast.tryEmit("操作失败：" + err(it)) }
@@ -644,6 +674,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 权限 = 电脑上 Antigravity 的全局权限设置，两边同步。 */
     private val _preset = MutableStateFlow("")
     val preset = _preset.asStateFlow()
+    private val _sandboxAvailable = MutableStateFlow(false)
+    val sandboxAvailable = _sandboxAvailable.asStateFlow()
+    /** 沙盒模式三态：null = 跟随全局 / 未显式指定，true = 开启，false = 关闭 */
+    private val _sandboxMode = MutableStateFlow<Boolean?>(null)
+    val sandboxMode = _sandboxMode.asStateFlow()
+    /** 终端命令自动执行策略（OFF / AUTO / EAGER / PROCEED_IN_SANDBOX） */
+    private val _autoExecPolicy = MutableStateFlow("")
+    val autoExecPolicy = _autoExecPolicy.asStateFlow()
+    /** 与电脑同步的对话分组列表 */
+    private val _groups = MutableStateFlow<List<ConvGroup>>(emptyList())
+    val groups = _groups.asStateFlow()
+    /** 侧边栏排序（last_updated / last_user_prompt）与未读筛选（本地持久化） */
+    private val _convSort = MutableStateFlow(prefs.convSort)
+    val convSort = _convSort.asStateFlow()
+    private val _convFilterUnread = MutableStateFlow(prefs.convFilterUnread)
+    val convFilterUnread = _convFilterUnread.asStateFlow()
+    fun setConvSort(mode: String) { prefs.convSort = mode; _convSort.value = mode }
+    fun setConvFilterUnread(on: Boolean) { prefs.convFilterUnread = on; _convFilterUnread.value = on }
     /** 电脑上当前选的模型（新对话默认用它）。 */
     private var pcModel = ""
 
@@ -655,13 +703,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setSandboxMode(v: Boolean?) {
+        val old = _sandboxMode.value
+        _sandboxMode.value = v
+        viewModelScope.launch {
+            runCatching { api.setSync(enableTerminalSandboxSet = true, enableTerminalSandbox = v) }
+                .onFailure { _sandboxMode.value = old; _toast.tryEmit("设置沙盒模式失败：" + err(it)) }
+        }
+    }
+
+    fun setAutoExecPolicy(p: String) {
+        val old = _autoExecPolicy.value
+        _autoExecPolicy.value = p
+        viewModelScope.launch {
+            runCatching { api.setSync(autoExecutionPolicy = p) }
+                .onFailure { _autoExecPolicy.value = old; _toast.tryEmit("设置权限失败：" + err(it)) }
+        }
+    }
+
+    fun createGroup(name: String, moveCid: String? = null) {
+        viewModelScope.launch {
+            runCatching {
+                val gid = api.manageGroup("create", name = name)
+                if (gid.isNotBlank() && !moveCid.isNullOrBlank()) {
+                    api.annotate(moveCid, JSONObject().put("groupId", gid))
+                }
+                gid
+            }.onSuccess {
+                _toast.tryEmit("已新建分组")
+                loadSync()
+                if (!moveCid.isNullOrBlank()) refreshList()
+            }.onFailure { _toast.tryEmit("操作失败：" + err(it)) }
+        }
+    }
+
+    fun moveToGroup(cid: String, groupId: String) = annotate(
+        cid,
+        JSONObject().put("groupId", groupId),
+        if (groupId.isBlank()) "已移出分组" else "已移到分组",
+    )
+
     fun loadSync() {
         viewModelScope.launch {
             runCatching { api.sync() }.onSuccess { applySync(it) }
         }
     }
 
-    /** 电脑那边的选择变了：权限和模型都默认实时跟随电脑（新对话和已有对话都同步）。 */
+    /** 电脑那边的选择变了：权限、沙盒、分组和模型都默认实时跟随电脑（新对话和已有对话都同步）。 */
     private fun applySync(st: SyncState) {
         if (st.preset.isNotBlank()) _preset.value = st.preset
         if (st.model.isNotBlank()) {
@@ -673,6 +761,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         _orchestratorModel.value = st.orchestratorModel
         _orchestratorExecutorModel.value = st.orchestratorExecutorModel
+        _sandboxAvailable.value = st.sandboxAvailable
+        _sandboxMode.value = st.enableTerminalSandbox
+        _autoExecPolicy.value = st.autoExecutionPolicy
+        _groups.value = st.groups
     }
 
     private val _skills = MutableStateFlow<List<Skill>>(emptyList())
@@ -1007,14 +1099,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                             }
                             "sync" -> withContext(Dispatchers.Main) {
-                                applySync(
-                                    SyncState(
-                                        model = ev.optString("model"),
-                                        preset = ev.optString("permissionPreset"),
-                                        orchestratorModel = ev.optString("orchestratorModel"),
-                                        orchestratorExecutorModel = ev.optString("orchestratorExecutorModel"),
-                                    )
-                                )
+                                applySync(api.parseSync(ev))
                                 ev.optJSONObject("voice")?.let { v -> _voiceCfg.value = _voiceCfg.value.copy(settings = parseVoiceSettings(v)) }
                                 if (_market.value != null) loadMarket()
                             }
@@ -1438,6 +1523,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val filteredQueued = d.queued.filterNot { it.id in deletingQueuedIds }
                     _chat.value = now.copy(
                         conv = finalConv, steps = d.steps, queued = filteredQueued, voiceChats = d.voiceChats, bgTasks = d.bgTasks,
+                        planArtifacts = d.planArtifacts,
                         loading = false, hasMoreHistory = actualFrom > 0, error = null, model = model,
                     )
                     persistChatCache(id, finalConv, d.steps, actualFrom, model)
@@ -1531,7 +1617,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 val filteredQueued2 = fresh.queued.filterNot { it.id in deletingQueuedIds }
                                 val next2 = cur2.copy(
                                     conv = finalConv2, steps = fresh.steps, queued = filteredQueued2,
-                                    voiceChats = fresh.voiceChats, bgTasks = fresh.bgTasks,
+                                    voiceChats = fresh.voiceChats, bgTasks = fresh.bgTasks, planArtifacts = fresh.planArtifacts,
                                     loading = false, hasMoreHistory = actualFrom > 0, error = null,
                                     model = model2, pending = null, pendingFiles = emptyList(),
                                 )
@@ -1557,7 +1643,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         } else conv
                         val filteredQueued = d.queued.filterNot { it.id in deletingQueuedIds }
                         val nextState = now.copy(conv = finalConv, steps = steps, queued = filteredQueued, voiceChats = d.voiceChats,
-                            bgTasks = d.bgTasks, pendingFiles = if (pending == null) emptyList() else now.pendingFiles,
+                            bgTasks = d.bgTasks, planArtifacts = d.planArtifacts, pendingFiles = if (pending == null) emptyList() else now.pendingFiles,
                             loading = false, hasMoreHistory = if (isFull) false else chatLoadedFrom > 0, error = null, model = model, pending = pending)
                         if (nextState != now) _chat.value = nextState
                         persistChatCache(id, finalConv, steps, chatLoadedFrom, model)

@@ -26,6 +26,9 @@ data class Conversation(
     val permissionPreset: String = "",
     val parentId: String = "",
     val isSubagent: Boolean = false,
+    val lastPrompt: String = "",
+    val groupId: String = "",
+    val isAutomation: Boolean = false,
 )
 
 /** 要随消息发给 agent 的附件（照片、文件）。 */
@@ -37,7 +40,17 @@ data class Mention(val name: String, val logo: String)
 
 data class StepAttachment(val name: String, val mime: String, val path: String, val ref: String = "")
 
-data class ArtifactFile(val name: String, val path: String, val mime: String, val size: Long, val updated: String, val summary: String)
+data class ArtifactFile(
+    val name: String, val path: String, val mime: String, val size: Long,
+    val updated: String, val summary: String,
+    val uri: String = "", val requestFeedback: Boolean = false,
+)
+
+data class PlanArtifact(
+    val uri: String, val path: String, val name: String, val summary: String, val updated: String,
+)
+
+data class ConvGroup(val id: String, val name: String, val sortOrder: Int = 0)
 
 data class FileDiffItem(val path: String, val name: String, val dir: String, val isArtifact: Boolean, val updated: String)
 
@@ -204,6 +217,10 @@ data class SyncState(
     val preset: String = "",
     val orchestratorModel: String = "",
     val orchestratorExecutorModel: String = "",
+    val enableTerminalSandbox: Boolean? = null,
+    val autoExecutionPolicy: String = "",
+    val sandboxAvailable: Boolean = false,
+    val groups: List<ConvGroup> = emptyList(),
 )
 
 /** Antigravity 官方额度汇总里的一个限额（每周 / 5 小时）。 */
@@ -365,6 +382,14 @@ class Prefs(ctx: Context) {
     var linkOpenMode: String
         get() = sp.getString("link_open_mode", "ask") ?: "ask"
         set(v) = sp.edit().putString("link_open_mode", v).apply()
+    /** 侧边栏会话排序：last_updated（最近更新）/ last_user_prompt（最近提问） */
+    var convSort: String
+        get() = sp.getString("conv_sort", "last_updated") ?: "last_updated"
+        set(v) = sp.edit().putString("conv_sort", v).apply()
+    /** 侧边栏是否仅显示未读对话 */
+    var convFilterUnread: Boolean
+        get() = sp.getBoolean("conv_filter_unread", false)
+        set(v) = sp.edit().putBoolean("conv_filter_unread", v).apply()
     var activeHostId: String
         get() = sp.getString("active_host_id", "") ?: ""
         set(v) = sp.edit().putString("active_host_id", v).apply()
@@ -488,7 +513,8 @@ class Api(private val prefs: Prefs) {
     suspend fun conversations(): List<Conversation> = conversationsPage(0).items
 
     data class ConvDetail(val conv: Conversation?, val steps: List<Step>, val model: String, val queued: List<QueuedMsg> = emptyList(),
-                          val voiceChats: List<VoiceChatRec> = emptyList(), val bgTasks: List<BackgroundTaskItem> = emptyList())
+                          val voiceChats: List<VoiceChatRec> = emptyList(), val bgTasks: List<BackgroundTaskItem> = emptyList(),
+                          val planArtifacts: List<PlanArtifact> = emptyList())
 
     /** 只取这个对话的实时语音记录（电脑上实际保存的内容）。 */
     suspend fun voiceLastConv(): String = call(req("/api/voice/lastconv").build()).optString("conversationId")
@@ -519,8 +545,14 @@ class Api(private val prefs: Prefs) {
             VoiceChatRec(x.optString("startedAt"), x.optString("stoppedAt"),
                 (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time"), if (l.has("late")) l.optBoolean("late") else null) } })
         }
+        val pa = o.optJSONArray("planArtifacts") ?: JSONArray()
+        val planArtifacts = (0 until pa.length()).mapNotNull { k ->
+            val x = pa.getJSONObject(k)
+            val uri = x.optString("uri")
+            if (uri.isBlank()) null else PlanArtifact(uri, x.optString("path"), x.optString("name"), x.optString("summary"), x.optString("updated"))
+        }
         return ConvDetail(c, (0 until a.length()).map { parseStep(a.getJSONObject(it)) }, o.optString("model"), queued, voiceChats,
-            parseBgTasks(o.optJSONArray("bgTasks")))
+            parseBgTasks(o.optJSONArray("bgTasks")), planArtifacts)
     }
 
     suspend fun send(id: String, text: String, model: String, attachments: List<Attachment> = emptyList(),
@@ -638,6 +670,18 @@ class Api(private val prefs: Prefs) {
     suspend fun cancel(id: String, killBackgroundTasks: Boolean = false) {
         post("/api/conversations/$id/cancel" + if (killBackgroundTasks) "?kill=1" else "", JSONObject())
     }
+    suspend fun forceStopTree(id: String) {
+        post("/api/conversations/$id/forceStop", JSONObject())
+    }
+    suspend fun proceedPlan(id: String, artifactUri: String) {
+        post("/api/conversations/$id/proceed", JSONObject().put("artifactUri", artifactUri))
+    }
+    suspend fun manageGroup(action: String, id: String = "", name: String = ""): String {
+        val b = JSONObject().put("action", action)
+        if (id.isNotBlank()) b.put("id", id)
+        if (name.isNotBlank()) b.put("name", name)
+        return post("/api/groups", b).optString("id")
+    }
     suspend fun sendQueued(id: String, messageId: String, text: String, model: String = "") {
         post("/api/conversations/$id/sendQueued", JSONObject().put("messageId", messageId).put("text", text).put("model", model))
     }
@@ -656,7 +700,8 @@ class Api(private val prefs: Prefs) {
             artifacts = (0 until arts.length()).map {
                 val o = arts.getJSONObject(it)
                 ArtifactFile(o.optString("name"), o.optString("path"), o.optString("mime"),
-                    o.optLong("size"), o.optString("updated"), o.optString("summary"))
+                    o.optLong("size"), o.optString("updated"), o.optString("summary"),
+                    o.optString("uri"), o.optBoolean("requestFeedback"))
             },
             fileDiffs = (0 until diffs.length()).map {
                 val o = diffs.getJSONObject(it)
@@ -850,27 +895,26 @@ class Api(private val prefs: Prefs) {
         post("/api/connectors/toggle", JSONObject().put("key", c.key).put("kind", c.kind).put("enabled", enabled))
     }
 
-    // ---------- 和电脑同步：当前模型、权限 ----------
-    suspend fun sync(): SyncState {
-        val o = call(req("/api/sync").build())
-        return SyncState(
-            model = o.optString("model"),
-            preset = o.optString("permissionPreset"),
-            orchestratorModel = o.optString("orchestratorModel"),
-            orchestratorExecutorModel = o.optString("orchestratorExecutorModel"),
-        )
-    }
+    // ---------- 和电脑同步：当前模型、权限、沙盒、分组 ----------
+    suspend fun sync(): SyncState = parseSync(call(req("/api/sync").build()))
     suspend fun setSync(
         model: String? = null,
         preset: String? = null,
         orchestratorModel: String? = null,
         orchestratorExecutorModel: String? = null,
+        enableTerminalSandboxSet: Boolean = false,
+        enableTerminalSandbox: Boolean? = null,
+        autoExecutionPolicy: String? = null,
     ) {
         val b = JSONObject()
         model?.let { b.put("model", it) }
         preset?.let { b.put("permissionPreset", it) }
         orchestratorModel?.let { b.put("orchestratorModel", it) }
         orchestratorExecutorModel?.let { b.put("orchestratorExecutorModel", it) }
+        if (enableTerminalSandboxSet) {
+            b.put("enableTerminalSandbox", enableTerminalSandbox ?: JSONObject.NULL)
+        }
+        autoExecutionPolicy?.let { b.put("autoExecutionPolicy", it) }
         post("/api/sync", b)
     }
 
@@ -1051,7 +1095,30 @@ class Api(private val prefs: Prefs) {
         permissionPreset = o.optString("permissionPreset"),
         parentId = o.optString("parentId"),
         isSubagent = o.optBoolean("isSubagent"),
+        lastPrompt = o.optString("lastPrompt"),
+        groupId = o.optString("groupId"),
+        isAutomation = o.optBoolean("isAutomation"),
     )
+
+    internal fun parseSync(o: JSONObject): SyncState {
+        val gs = o.optJSONArray("groups") ?: JSONArray()
+        val groups = (0 until gs.length()).mapNotNull { i ->
+            val g = gs.optJSONObject(i) ?: return@mapNotNull null
+            val gid = g.optString("id")
+            if (gid.isBlank()) null else ConvGroup(gid, g.optString("name", gid), g.optInt("sortOrder", 0))
+        }
+        val sb = if (o.has("enableTerminalSandbox") && !o.isNull("enableTerminalSandbox")) o.optBoolean("enableTerminalSandbox") else null
+        return SyncState(
+            model = o.optString("model"),
+            preset = o.optString("permissionPreset"),
+            orchestratorModel = o.optString("orchestratorModel"),
+            orchestratorExecutorModel = o.optString("orchestratorExecutorModel"),
+            enableTerminalSandbox = sb,
+            autoExecutionPolicy = o.optString("autoExecutionPolicy"),
+            sandboxAvailable = o.optBoolean("sandboxAvailable"),
+            groups = groups,
+        )
+    }
 
     internal fun parseStep(o: JSONObject): Step {
         val w = o.optJSONObject("waiting")?.let { wj ->

@@ -735,6 +735,7 @@ function readDiskAnnotation(id) {
     const titleM = /\btitle:"((?:[^"\\]|\\.)*)"/.exec(s);
     const viewM = /\blast_user_view_time:\{[^}]*seconds:(\d+)/.exec(s);
     const presetM = /\bpermission_preset:"([^"]*)"/.exec(s);
+    const grpM = /\bconversation_group_id:"((?:[^"\\]|\\.)*)"/.exec(s) || /\bgroup_id:"((?:[^"\\]|\\.)*)"/.exec(s);
     return {
       title: titleM ? decodePbTextString(titleM[1]) : '',
       pinned: /\bpinned:true\b/.test(s),
@@ -742,6 +743,7 @@ function readDiskAnnotation(id) {
       markedAsUnread: /\bmarked_as_unread:true\b/.test(s),
       lastUserViewTime: viewM ? new Date(Number(viewM[1]) * 1000).toISOString() : '',
       permissionPreset: presetM ? presetM[1] : '',
+      groupId: grpM ? decodePbTextString(grpM[1]) : '',
     };
   } catch { return {}; }
 }
@@ -786,6 +788,7 @@ function listDiskConversations() {
         status: 'idle',
         steps: Number(row.step_count) || 0,
         updated,
+        lastPrompt: updated,
         created: updated,
         workspace: ws,
         pinned: !!a.pinned,
@@ -793,6 +796,8 @@ function listDiskConversations() {
         unread: !!a.markedAsUnread || (!!viewed && !!updated && Date.parse(updated) - Date.parse(viewed) > 3000),
         waiting: false,
         permissionPreset: a.permissionPreset || '',
+        groupId: a.groupId || '',
+        isAutomation: false,
       });
     }
     diskConvCache = { mtime, at: Date.now(), data: out };
@@ -813,6 +818,7 @@ function formatTrajectorySummary(id, s) {
     : (m.rootConversationId && m.rootConversationId !== id ? m.rootConversationId : '');
   const isSubagent = Boolean(parentId);
   const updated = s.lastModifiedTime || s.createdTime || '';
+  const lastPrompt = s.lastUserInputTime || updated;
   const viewed = a.lastUserViewTime || '';
   return {
     id,
@@ -820,6 +826,7 @@ function formatTrajectorySummary(id, s) {
     status: runStatus(s.status),
     steps: s.stepCount || 0,
     updated,
+    lastPrompt,
     created: s.createdTime || '',
     workspace: (s.workspaces || []).map(w => uriPath(w.workspaceFolderAbsoluteUri || w.uri || '')).filter(Boolean)[0] || '',
     pinned: !!a.pinned,
@@ -828,6 +835,8 @@ function formatTrajectorySummary(id, s) {
     unread: !!a.markedAsUnread || (!!viewed && Date.parse(updated) - Date.parse(viewed) > 3000),
     waiting: (s.waitingSteps || []).length > 0,
     permissionPreset: a.permissionPreset || '',
+    groupId: a.conversationGroupId || a.groupId || '',
+    isAutomation: Boolean(m.sourceMetadata?.sidecar?.sidecarId),
     parentId,
     isSubagent,
   };
@@ -863,6 +872,10 @@ async function annotate(id, b) {
   if (typeof b.archived === 'boolean') { ann.archived = b.archived; ann.archivalStatusTimestamp = new Date().toISOString(); }
   if (b.viewed) { ann.lastUserViewTime = new Date().toISOString(); ann.markedAsUnread = false; }
   if (typeof b.permissionPreset === 'string' && b.permissionPreset) ann.permissionPreset = b.permissionPreset;
+  if (typeof b.groupId === 'string') {
+    ann.conversationGroupId = b.groupId;
+    if (b.groupId) ann.pinned = false;
+  }
   await rpc('UpdateConversationAnnotations', { cascadeId: id, annotations: ann, mergeAnnotations: true });
 }
 
@@ -1371,7 +1384,23 @@ async function getAgentLiveState(id) {
     // 语音通话交给主代理的内部消息（电脑上不显示）：不当成你排队的消息
     .filter(m => m.id && m.text && !/<voice_instructions>|<talker_agent_context>/.test(m.text));
   const bgTasks = extractBgTasks(u).filter(t => t.running);
-  return { queued, bgTasks };
+  const planArtifacts = (u?.artifactSnapshotsUpdate?.artifactSnapshots || [])
+    .filter(a => a?.artifactMetadata?.requestFeedback === true && a?.artifactMetadata?.userFacing !== false)
+    .filter(a => a?.reviewState?.status !== 'ARTIFACT_REVIEW_STATUS_APPROVED')
+    .map(a => {
+      const uri = a.artifactAbsoluteUri || '';
+      const p = uriPath(uri).replace(/\\/g, '/');
+      return {
+        uri,
+        path: p,
+        name: a.artifactName || p.split('/').pop() || 'Plan',
+        summary: a.artifactMetadata?.summary || '',
+        updated: a.lastEdited || '',
+        requestFeedback: true,
+      };
+    })
+    .filter(a => a.uri);
+  return { queued, bgTasks, planArtifacts };
 }
 
 /** 读取某个对话当前排队等待发送的用户消息（Antigravity 2.0 存在 pendingAgentMessages 里）。 */
@@ -1408,12 +1437,24 @@ async function getOverview(id) {
     }
   }
   for (const a of (u?.artifactSnapshotsUpdate?.artifactSnapshots || [])) {
-    const p = uriPath(a.artifactAbsoluteUri || '').replace(/\\/g, '/');
-    if (!p || artMap.has(p.toLowerCase())) continue;
+    const uri = a.artifactAbsoluteUri || '';
+    const p = uriPath(uri).replace(/\\/g, '/');
+    if (!p) continue;
+    const key = p.toLowerCase();
+    const reqFb = a.artifactMetadata?.requestFeedback === true && a.artifactMetadata?.userFacing !== false;
+    const approved = a.reviewState?.status === 'ARTIFACT_REVIEW_STATUS_APPROVED';
+    const metaSummary = a.artifactMetadata?.summary || '';
+    const existing = artMap.get(key);
+    if (existing) {
+      existing.uri = uri;
+      existing.requestFeedback = reqFb && !approved;
+      if (!existing.summary && metaSummary) existing.summary = metaSummary;
+      continue;
+    }
     let size = 0;
     try { if (existsSync(p)) size = statSync(p).size; } catch {}
     const name = p.split('/').pop() || a.artifactName || 'file';
-    artMap.set(p.toLowerCase(), { name, path: p, mime: mimeOf(name), size, updated: a.lastEdited || '', summary: '' });
+    artMap.set(key, { name, path: p, uri, mime: mimeOf(name), size, updated: a.lastEdited || '', summary: metaSummary, requestFeedback: reqFb && !approved });
   }
   const artifacts = [...artMap.values()].sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
 
@@ -1764,6 +1805,27 @@ async function newConversation(text, model, attachments, preset, projectId, ment
 
 async function cancel(id, killBackgroundTasks = false) {
   await rpc('CancelCascadeInvocation', killBackgroundTasks ? { cascadeId: id, killBackgroundTasks: true } : { cascadeId: id });
+}
+
+async function forceStopTree(id) {
+  return await rpc('ForceStopCascadeTree', { conversationId: id });
+}
+
+async function proceedPlanArtifact(id, artifactUri) {
+  const body = {
+    cascadeId: id,
+    items: [],
+    media: [],
+    artifactComments: [{
+      artifactUri,
+      fullFile: {},
+      approvalStatus: 'ARTIFACT_APPROVAL_STATUS_APPROVED',
+      comment: '',
+    }],
+  };
+  const lastCfg = lastUserConfigByConv.get(id);
+  if (lastCfg) body.cascadeConfig = lastCfg;
+  await rpc('SendUserCascadeMessage', body, 30000);
 }
 
 // 回应 agent 等你确认的操作
@@ -2121,13 +2183,32 @@ function readRaw(req, max = 1 << 20) {
 // JetboxSubscribeToState 第一帧就是完整状态，之后每次变化再推一帧。写回用 JetboxWriteState（整份写回，先读后改）。
 let jetbox = null; // 最近一次的完整状态 { appState, userConfig }
 let jetboxWatching = false;
+let serverConfigInfo = { fetchedAt: 0, sandboxAvailable: false };
+
+async function refreshServerConfig(force = false) {
+  if (!force && serverConfigInfo.fetchedAt && Date.now() - serverConfigInfo.fetchedAt < 30000) return serverConfigInfo;
+  try {
+    const r = await rpc('GetServerConfiguration', {});
+    serverConfigInfo = { fetchedAt: Date.now(), sandboxAvailable: Boolean(r?.config?.sandboxAvailable) };
+  } catch {}
+  return serverConfigInfo;
+}
 
 function syncInfo(st = jetbox) {
+  const us = st?.userConfig?.userSettings || {};
+  const grpObj = st?.userConfig?.conversationGroups?.groups || {};
+  const groups = Object.entries(grpObj)
+    .map(([id, g]) => ({ id, name: String(g?.name || id), sortOrder: Number(g?.sortOrder ?? 0) }))
+    .sort((a, b) => (a.sortOrder - b.sortOrder) || a.name.localeCompare(b.name));
   return {
     model: st?.appState?.lastSelectedAgentModel || '',
-    permissionPreset: st?.userConfig?.userSettings?.permissionPreset || '',
-    orchestratorModel: st?.userConfig?.userSettings?.orchestratorModel || '',
-    orchestratorExecutorModel: st?.userConfig?.userSettings?.orchestratorExecutorModel || '',
+    permissionPreset: us.permissionPreset || '',
+    orchestratorModel: us.orchestratorModel || '',
+    orchestratorExecutorModel: us.orchestratorExecutorModel || '',
+    enableTerminalSandbox: typeof us.enableTerminalSandbox === 'boolean' ? us.enableTerminalSandbox : null,
+    autoExecutionPolicy: us.autoExecutionPolicy || '',
+    sandboxAvailable: serverConfigInfo.sandboxAvailable,
+    groups,
     plugins: Object.values(st?.userConfig?.plugins || {}).map(x => x?.installedFrom?.id).filter(Boolean),
     voice: voiceSettings(st),
   };
@@ -2194,7 +2275,8 @@ async function writeSync(b) {
     st.appState = { ...(st.appState || {}), lastSelectedAgentModel: String(b.model) };
     await rpc('JetboxWriteState', { appState: st.appState });
   }
-  const hasUs = Boolean(b.permissionPreset) || typeof b.orchestratorModel === 'string' || typeof b.orchestratorExecutorModel === 'string';
+  const hasUs = Boolean(b.permissionPreset) || typeof b.orchestratorModel === 'string' || typeof b.orchestratorExecutorModel === 'string'
+    || 'enableTerminalSandbox' in b || typeof b.autoExecutionPolicy === 'string';
   if (hasUs) {
     const us = { ...(st.userConfig?.userSettings || {}) };
     if (b.permissionPreset) us.permissionPreset = String(b.permissionPreset);
@@ -2206,11 +2288,51 @@ async function writeSync(b) {
       if (b.orchestratorExecutorModel) us.orchestratorExecutorModel = b.orchestratorExecutorModel;
       else delete us.orchestratorExecutorModel;
     }
+    if ('enableTerminalSandbox' in b) {
+      if (b.enableTerminalSandbox === null || b.enableTerminalSandbox === undefined) delete us.enableTerminalSandbox;
+      else us.enableTerminalSandbox = Boolean(b.enableTerminalSandbox);
+    }
+    if (typeof b.autoExecutionPolicy === 'string') {
+      if (b.autoExecutionPolicy) us.autoExecutionPolicy = b.autoExecutionPolicy;
+      else delete us.autoExecutionPolicy;
+    }
     st.userConfig = { ...(st.userConfig || {}), userSettings: us };
     await rpc('JetboxWriteState', { userConfig: st.userConfig });
   }
   jetbox = st;
   push({ type: 'sync', ...syncInfo(st) });
+}
+
+async function manageGroup(b) {
+  const st = await freshJetbox();
+  const prev = st.userConfig?.conversationGroups?.groups || {};
+  const groups = { ...prev };
+  const action = String(b.action || 'create');
+  let createdId = '';
+  if (action === 'create') {
+    const name = String(b.name || '').trim().slice(0, 60);
+    if (!name) throw new Error('分组名称不能为空');
+    if (Object.values(groups).some(g => String(g?.name || '') === name)) throw new Error('已存在同名分组');
+    createdId = randomBytes(16).toString('hex');
+    const orders = Object.values(groups).map(g => Number(g?.sortOrder)).filter(Number.isFinite);
+    groups[createdId] = { name, sortOrder: orders.length ? Math.max(...orders) + 1 : 0 };
+  } else if (action === 'rename') {
+    const id = String(b.id || '');
+    const name = String(b.name || '').trim().slice(0, 60);
+    if (!id || !groups[id] || !name) throw new Error('无效分组');
+    groups[id] = { ...groups[id], name };
+  } else if (action === 'delete') {
+    const id = String(b.id || '');
+    if (id && groups[id]) delete groups[id];
+  } else {
+    throw new Error('不支持的操作');
+  }
+  st.userConfig = { ...(st.userConfig || {}), conversationGroups: { groups } };
+  await rpc('JetboxWriteState', { userConfig: st.userConfig });
+  jetbox = st;
+  const info = syncInfo(st);
+  push({ type: 'sync', ...info });
+  return { id: createdId, groups: info.groups };
 }
 
 // ---------------- 连接器：已装插件（带登录授权的）+ MCP 服务 ----------------
@@ -2627,8 +2749,9 @@ async function dl(){
     if (path === '/api/i18n') return send(res, 200, { zh: i18nTable() });
     if (path === '/api/connectors' && req.method === 'GET') return send(res, 200, { connectors: await listConnectors() });
     if (path === '/api/connectors/toggle' && req.method === 'POST') { await toggleConnector(await readBody(req)); return send(res, 200, { ok: true }); }
-    if (path === '/api/sync' && req.method === 'GET') { await freshJetbox(); return send(res, 200, syncInfo()); }
+    if (path === '/api/sync' && req.method === 'GET') { await Promise.all([freshJetbox(), refreshServerConfig()]); return send(res, 200, syncInfo()); }
     if (path === '/api/sync' && req.method === 'POST') { await writeSync(await readBody(req)); return send(res, 200, { ok: true }); }
+    if (path === '/api/groups' && req.method === 'POST') return send(res, 200, await manageGroup(await readBody(req)));
     if (path === '/api/voice/config' && req.method === 'GET') return send(res, 200, await voiceConfig());
     // 手机没带对话发起通话时，电脑端会新建对话：手机用这个查到它，好读取电脑保存的语音记录
     if (path === '/api/voice/lastconv' && req.method === 'GET') return send(res, 200, { conversationId: lastVoiceConv.get(dev.token || dev.name || '') || '' });
@@ -2952,10 +3075,10 @@ async function dl(){
         const [c, { steps, model }, live, voiceChats] = await Promise.all([
           getConversationMeta(id),
           getSteps(id, offset, limit),
-          limit === 0 ? getAgentLiveState(id).catch(() => ({ queued: [], bgTasks: [] })) : Promise.resolve({ queued: [], bgTasks: [] }),
+          limit === 0 ? getAgentLiveState(id).catch(() => ({ queued: [], bgTasks: [], planArtifacts: [] })) : Promise.resolve({ queued: [], bgTasks: [], planArtifacts: [] }),
           limit === 0 ? getVoiceChats(id) : Promise.resolve([]),
         ]);
-        return send(res, 200, { conversation: c || null, steps, model, queued: live.queued, voiceChats, bgTasks: live.bgTasks });
+        return send(res, 200, { conversation: c || null, steps, model, queued: live.queued, voiceChats, bgTasks: live.bgTasks, planArtifacts: live.planArtifacts });
       }
       if (action === 'overview' && req.method === 'GET') {
         return send(res, 200, await getOverview(id));
@@ -2986,6 +3109,20 @@ async function dl(){
         }
         // 停止子代理时连它的后台任务一起停（同电脑端 Antigravity 的 “Stop subagent”）
         if (action === 'cancel') { await cancel(id, /[?&]kill=1/.test(req.url || '')); return send(res, 200, { ok: true }); }
+        // 一键停止整棵对话树（含全部子代理，同电脑端 “Stop All Subagents”）
+        if (action === 'forceStop') {
+          const r = await forceStopTree(id);
+          push({ type: 'changed', ids: [id] });
+          return send(res, 200, { ok: true, stoppedConversationIds: r?.stoppedConversationIds || [] });
+        }
+        // 计划产物一键“继续执行”（同电脑端 “Proceed with Plan”）
+        if (action === 'proceed') {
+          const uri = String(b.artifactUri || '').trim();
+          if (!uri) return send(res, 400, { error: '缺少 artifactUri' });
+          await proceedPlanArtifact(id, uri);
+          push({ type: 'changed', ids: [id] });
+          return send(res, 200, { ok: true });
+        }
         if (action === 'sendQueued') {
           const mid = String(b.messageId || '');
           const text = String(b.text || '');

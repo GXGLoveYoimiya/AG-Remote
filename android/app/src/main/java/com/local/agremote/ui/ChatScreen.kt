@@ -412,6 +412,15 @@ fun ChatScreen(
                         if (showPlanCard) item(key = "plan_card:$chatId") {
                             PlanChecklistCard(activePlan)
                         }
+                        if (!working && s.pending == null && s.planArtifacts.isNotEmpty()) {
+                            items(s.planArtifacts, key = { "plan_art_${chatId}_${it.uri}" }) { pa ->
+                                PlanArtifactProceedCard(
+                                    artifact = pa,
+                                    onOpen = { vm.openPreview(vm.previewOf(com.local.agremote.StepAttachment(pa.name, "text/markdown", pa.path))) },
+                                    onProceed = { vm.proceedPlan(pa.uri, chatId) },
+                                )
+                            }
+                        }
                         s.pending?.let { p -> item(key = "pending:$chatId") { UserBubble(vm, p, local = s.pendingFiles, mentions = s.pendingMentions) } }
                         items(queuedRev, key = { "q_${chatId}_" + it.id }) { q ->
                             val busyNow = q.id in sendingQueuedIds
@@ -610,6 +619,44 @@ private fun RunningTasksCard(tasks: List<com.local.agremote.BackgroundTaskItem>,
                 }
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+        }
+    }
+}
+
+@Composable
+private fun PlanArtifactProceedCard(
+    artifact: com.local.agremote.PlanArtifact,
+    onOpen: () -> Unit,
+    onProceed: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpen),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Description, null, Modifier.size(20.dp), tint = accentText())
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(artifact.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (artifact.summary.isNotBlank()) {
+                    Text(artifact.summary, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Button(
+                onClick = onProceed,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(tr("继续执行"), style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

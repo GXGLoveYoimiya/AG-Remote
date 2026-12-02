@@ -4,6 +4,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Person
@@ -113,6 +114,9 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
     var page by rememberSaveable { mutableStateOf(startPage) }
     var confirmUnpair by remember { mutableStateOf(false) }
     val voiceCfg by vm.voiceCfg.collectAsState()
+    val sandboxAvailable by vm.sandboxAvailable.collectAsState()
+    val sandboxMode by vm.sandboxMode.collectAsState()
+    val autoExecPolicy by vm.autoExecPolicy.collectAsState()
     androidx.activity.compose.BackHandler(enabled = page != startPage) { page = startPage }
     val linkModes = listOf(
         "ask" to tr("每次询问"),
@@ -123,7 +127,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
     val activeHost = hosts.find { it.id == activeHostId }
     val title = when (page) {
         "usage" -> tr("用量"); "language" -> tr("语言"); "archived" -> tr("已归档的对话"); "hosts" -> tr("连接的电脑"); "voice" -> tr("实时语音")
-        "notify" -> tr("消息推送"); "link" -> tr("链接打开方式"); "theme" -> tr("主题风格与配色"); "font" -> tr("字体"); else -> tr("设置")
+        "notify" -> tr("消息推送"); "link" -> tr("链接打开方式"); "sandbox" -> tr("沙盒模式"); "theme" -> tr("主题风格与配色"); "font" -> tr("字体"); else -> tr("设置")
     }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = {
@@ -192,6 +196,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                             ListRow(tr("消息推送"), Icons.Rounded.Notifications, value = if (vm.prefs.notify) tr("开") else tr("关")) { page = "notify" }
                             CardDivider()
                             ListRow(tr("链接打开方式"), Icons.Rounded.Link, value = linkModes.find { it.first == linkMode }?.second) { page = "link" }
+                            CardDivider()
+                            val sandboxSummary = when {
+                                !sandboxAvailable -> tr("不支持")
+                                sandboxMode == true -> tr("已开启")
+                                sandboxMode == false -> tr("已关闭")
+                                else -> tr("跟随全局")
+                            }
+                            ListRow(tr("沙盒模式"), Icons.Rounded.Security, value = sandboxSummary) { page = "sandbox" }
                         }
                     }
                     item { SectionLabel(tr("外观")) }
@@ -265,6 +277,61 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                         linkModes.forEachIndexed { idx, (mode, label) ->
                             if (idx > 0) CardDivider(indent = false)
                             ListRow(label, end = RowEnd.Checked(linkMode == mode)) { vm.updateLinkOpenMode(mode) }
+                        }
+                    }
+                }
+
+                "sandbox" -> {
+                    if (!sandboxAvailable) {
+                        item {
+                            CardBox {
+                                Text(tr("当前电脑环境不支持终端沙盒"), style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    item { SectionLabel(tr("沙盒模式")) }
+                    item {
+                        val disabledColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        val sbOptions = listOf(
+                            null to tr("跟随全局"),
+                            true to tr("已开启"),
+                            false to tr("已关闭"),
+                        )
+                        CardGroup {
+                            sbOptions.forEachIndexed { idx, (opt, label) ->
+                                if (idx > 0) CardDivider(indent = false)
+                                val selected = if (sandboxAvailable) sandboxMode == opt else opt == false
+                                ListRow(
+                                    title = label,
+                                    end = RowEnd.Checked(selected),
+                                    titleColor = if (sandboxAvailable) MaterialTheme.colorScheme.onSurface else disabledColor,
+                                    onClick = if (sandboxAvailable) ({ vm.setSandboxMode(opt) }) else null,
+                                )
+                            }
+                        }
+                    }
+                    item { SectionLabel(tr("终端命令自动执行")) }
+                    item {
+                        val disabledColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        val execOptions = listOf(
+                            Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", tr("需要确认"), false),
+                            Triple("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", tr("在沙盒中自动执行"), true),
+                            Triple("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", tr("自动"), false),
+                            Triple("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", tr("始终执行"), false),
+                        )
+                        CardGroup {
+                            execOptions.forEachIndexed { idx, (policy, label, needsSandbox) ->
+                                if (idx > 0) CardDivider(indent = false)
+                                val enabled = !needsSandbox || sandboxAvailable
+                                ListRow(
+                                    title = label,
+                                    desc = if (!enabled) tr("当前电脑环境不支持终端沙盒") else null,
+                                    end = RowEnd.Checked(autoExecPolicy == policy),
+                                    titleColor = if (enabled) MaterialTheme.colorScheme.onSurface else disabledColor,
+                                    onClick = if (enabled) ({ vm.setAutoExecPolicy(policy) }) else null,
+                                )
+                            }
                         }
                     }
                 }

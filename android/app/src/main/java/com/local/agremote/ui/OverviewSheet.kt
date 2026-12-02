@@ -261,8 +261,18 @@ fun OverviewSheet(
                         ListRow(tr("插件扩展"), Icons.Rounded.Extension) { detail = OverviewDetail.Plugins }
                     }
 
-                    // 子代理
-                    SectionLabel(tr("子代理") + " · ${ov.subagents.size}")
+                    // 子代理（有运行中子代理时，标题行右侧显示一键停止全部子代理按钮）
+                    val hasRunningSub = ov.subagents.any { isRunning(it.status) && !it.killed }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SectionLabel(tr("子代理") + " · ${ov.subagents.size}")
+                        }
+                        if (hasRunningSub) {
+                            IconButton(onClick = { vm.stopAllSubagents(chatId) }, modifier = Modifier.size(32.dp)) {
+                                Icon(androidx.compose.material.icons.Icons.Outlined.StopCircle, tr("停止全部子代理"), tint = iconInk())
+                            }
+                        }
+                    }
                     if (ov.subagents.isEmpty()) {
                         CardBox { Text(tr("暂无子代理"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else CardGroup {
@@ -478,6 +488,16 @@ private fun OverviewDetailContent(
                                             if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             if (a.summary.isNotBlank()) Text(a.summary, style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        if (a.requestFeedback && a.uri.isNotBlank()) {
+                                            Spacer(Modifier.width(8.dp))
+                                            androidx.compose.material3.Button(
+                                                onClick = { vm.proceedPlan(a.uri, chatId) },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                            ) {
+                                                Text(tr("继续执行"), style = MaterialTheme.typography.labelMedium)
+                                            }
                                         }
                                     }
                                 }
