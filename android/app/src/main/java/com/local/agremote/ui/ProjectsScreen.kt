@@ -117,7 +117,7 @@ private fun ProjectItem(vm: AppViewModel, p: Project, count: Int, onClick: () ->
     Box {
         Row(Modifier.fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = {
-                if (!p.sidecar) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true
             })
             .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Inventory2, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)

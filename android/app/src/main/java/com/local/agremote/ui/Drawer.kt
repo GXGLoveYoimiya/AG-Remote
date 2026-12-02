@@ -309,7 +309,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .combinedClickable(onClick = { expandedProjects[proj.id] = !expanded }, onLongClick = {
                                 // 长按：重命名、删除、在项目中新建对话（自动化项目由自动化管理，不在这里改）
-                                if (!proj.sidecar) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); projMenu = true }
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress); projMenu = true
                             })
                             .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -539,21 +539,27 @@ private fun ConvItem(
         Modifier.combinedClickable(onClick = onClick, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true })
     else Modifier.clickable(onClick = onClick).pointerInput(c.id) {
         detectDragGesturesAfterLongPress(
-            onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true; dragY = 0f; dragging = false },
+            // 长按震一下：松手时没拖动就弹菜单；按住接着拖就是调整顺序（不弹菜单，免得菜单抢走手势）
+            onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); dragY = 0f; dragging = false },
             onDrag = { change, amount ->
                 change.consume()
                 dragY += amount.y
-                if (!dragging && kotlin.math.abs(dragY) > startDragPx) { dragging = true; menu = false }
+                if (!dragging && kotlin.math.abs(dragY) > startDragPx) dragging = true
             },
             onDragEnd = {
                 if (dragging) { val steps = kotlin.math.round(dragY / rowH).toInt(); if (steps != 0) onDragReorder(steps) }
+                else menu = true
                 dragging = false; dragY = 0f
             },
             onDragCancel = { dragging = false; dragY = 0f },
         )
     }
 
-    Box(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragY else 0f; shadowElevation = if (dragging) 8f else 0f }
+    Box(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer {
+        translationY = if (dragging) dragY else 0f
+        shadowElevation = if (dragging) 6.dp.toPx() else 0f
+        shape = RoundedCornerShape(12.dp); clip = dragging // 阴影和底色都按行的圆角走，不再多出一圈方框
+    }
         .onSizeChanged { rowH = it.height.coerceAtLeast(1) }) {
         Row(Modifier.fillMaxWidth().padding(start = indent).clip(RoundedCornerShape(12.dp))
             .background(if (selected || dragging) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent)
