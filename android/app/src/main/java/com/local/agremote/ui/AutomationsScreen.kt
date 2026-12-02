@@ -202,7 +202,7 @@ private fun AutomationEditor(vm: AppViewModel, a: Automation?, onOpenChat: (Stri
                 if (a != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, tr("删除"), tint = MaterialTheme.colorScheme.error) }
             }
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(tr("名称")) }, singleLine = true)
-            OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().height(100.dp), label = { Text(tr("到时间让 agent 做什么")) })
+            OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text(tr("到时间让 agent 做什么")) }, minLines = 6, maxLines = 12) // 至少 6 行，写长了跟着变高（最多 12 行，再多在框里滚）
             Text(tr("什么时候运行"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("daily" to "每天", "weekday" to "工作日", "weekly" to "每周", "hourly" to "每小时", "custom" to "自定义").forEach { (k, l) ->
