@@ -7,7 +7,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
-import { networkInterfaces, hostname, release } from 'node:os';
+import { networkInterfaces, hostname, release, tmpdir } from 'node:os';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
@@ -96,6 +96,7 @@ function adminState() {
   const now = Date.now();
   return {
     code: config.pairCode,
+    version: APP_VERSION,
     port: PORT,
     host: hostname(),
     addrs: tailscaleAddrs(),
@@ -132,6 +133,34 @@ async function handleAdmin(req, res, path) {
   if (path === '/admin/icon.svg') {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' });
     return res.end(readFileSync(join(ROOT, 'app-icon.svg')));
+  }
+  // 电脑端检查更新：和 GitHub 最新发布比版本；有新版就下载电脑端安装包，解压后运行里面的安装程序原地升级（会重启服务）
+  if (path === '/admin/api/update' && req.method === 'GET') {
+    const r = await latestRelease(/[?&]fresh=1/.test(req.url || ''));
+    if (!r) return send(res, 502, { error: 'GitHub unreachable' });
+    return send(res, 200, { current: APP_VERSION, latest: r.version, newer: newerVer(r.version, APP_VERSION) && !!r.pc, notes: r.notes });
+  }
+  if (path === '/admin/api/update/install' && req.method === 'POST') {
+    const r = await latestRelease(true);
+    if (!r?.pc || !newerVer(r.version, APP_VERSION)) return send(res, 409, { error: 'no update' });
+    const dir = join(tmpdir(), `AGRemote-update-${r.version}`);
+    const zip = dir + '.zip';
+    const up = await fetch(r.pc, { headers: { 'User-Agent': 'AGRemote' }, signal: AbortSignal.timeout(600000) });
+    if (!up.ok) return send(res, 502, { error: `HTTP ${up.status}` });
+    writeFileSync(zip, Buffer.from(await up.arrayBuffer()));
+    await new Promise((ok, bad) => execFile('powershell', ['-NoProfile', '-Command',
+      `Remove-Item -LiteralPath '${dir}' -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dir}' -Force`],
+      { windowsHide: true, timeout: 120000 }, e => e ? bad(e) : ok()));
+    const find = d => { for (const f of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, f.name); if (f.isFile() && f.name === 'install.ps1') return p; if (f.isDirectory()) { const x = find(p); if (x) return x; } } return null; };
+    const ps1 = find(dir);
+    if (!ps1) return send(res, 500, { error: 'install.ps1 not found' });
+    send(res, 200, { ok: true, version: r.version });
+    // 安装程序会停掉本服务、覆盖文件、再启动服务并打开配对页；单独开一个窗口跑，不跟着本进程退出
+    log(`电脑端更新到 ${r.version}：${ps1}`);
+    setTimeout(() => spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-InstallDir', ROOT],
+      { detached: true, stdio: 'ignore', cwd: dirname(ps1) }).unref(), 300);
+    return;
   }
   if (path === '/admin/api/state' && req.method === 'GET') {
     // 手机还没连上时没人去找 Antigravity：配对页打开着就每 5 秒找一次，免得一直显示“没开”
@@ -3130,6 +3159,13 @@ function voiceLogEvents(id) {
   } catch { return null; }
 }
 
+/** a 比 b 新（按点分的数字逐段比） */
+function newerVer(a, b) {
+  const x = String(a).split('.').map(n => parseInt(n) || 0), y = String(b).split('.').map(n => parseInt(n) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; }
+  return false;
+}
+
 let releaseCache = null; // { at, data }
 async function latestRelease(fresh = false) {
   if (!fresh && releaseCache && Date.now() - releaseCache.at < 30 * 60000) return releaseCache.data;
@@ -3139,7 +3175,8 @@ async function latestRelease(fresh = false) {
     if (!r.ok) return releaseCache?.data || null;
     const j = await r.json();
     const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name || ''));
-    const data = { version: String(j.tag_name || '').replace(/^v/i, ''), notes: String(j.body || ''), apk: apk?.browser_download_url || '' };
+    const pc = (j.assets || []).find(a => /pc.*\.zip$/i.test(a.name || ''));
+    const data = { version: String(j.tag_name || '').replace(/^v/i, ''), notes: String(j.body || ''), apk: apk?.browser_download_url || '', pc: pc?.browser_download_url || '' };
     releaseCache = { at: Date.now(), data };
     return data;
   } catch { return releaseCache?.data || null; }

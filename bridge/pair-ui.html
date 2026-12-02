@@ -72,6 +72,10 @@
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   ol button { padding: 4px 12px; font-size: 12.5px; background: var(--chip); color: var(--text); margin-left: 4px; }
   #down { display: none; }
+  .upd { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+  .upd .grow { min-width: 200px; }
+  #updNotes { display: none; margin-top: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 13.5px; color: var(--muted);
+    background: var(--chip); border-radius: 12px; padding: 12px 14px; line-height: 1.55; }
 </style>
 </head>
 <body>
@@ -125,6 +129,15 @@
     <div id="devs"></div>
   </div>
 
+  <div class="card">
+    <div class="upd">
+      <div class="grow"><h2 data-t="updTitle" style="margin:0"></h2><div class="hint" id="updStatus" style="margin:4px 0 0"></div></div>
+      <button class="ghost" id="updCheck" data-t="updCheck"></button>
+      <button id="updGo" data-t="updNow" style="display:none"></button>
+    </div>
+    <div id="updNotes"></div>
+  </div>
+
   <footer data-t="localOnly"></footer>
 </div>
 <div id="toast"></div>
@@ -163,6 +176,7 @@ const T = {
     agWhy_probeFailed: "找到了 Antigravity，但连接它的接口失败。请重启 Antigravity；仍不行请复制诊断信息到 GitHub 提 issue。",
     agWhy_psFailed: "无法查询系统进程（PowerShell 运行失败，可能被安全软件或公司策略拦截）。请复制诊断信息到 GitHub 提 issue。",
     copyDiag: "复制诊断信息",
+    updTitle: '电脑端版本', updCheck: '检查更新', updCur: '当前版本 {v}', updLatest: '当前版本 {v}，已是最新', updAvail: '发现新版本 {v}（当前 {c}）', updNow: '更新', updChecking: '正在检查…', updInstalling: '正在下载并安装，完成后会自动重新打开本页…', updFail: '检查更新失败',
     diagCopied: "诊断信息已复制（不含密钥）",
   },
   'zh-TW': {
@@ -192,6 +206,7 @@ const T = {
     agWhy_probeFailed: "找到了 Antigravity，但連線到它的介面失敗。請重新啟動 Antigravity；仍不行請複製診斷資訊到 GitHub 回報。",
     agWhy_psFailed: "無法查詢系統處理程序（PowerShell 執行失敗，可能被防毒軟體或公司原則封鎖）。請複製診斷資訊到 GitHub 回報。",
     copyDiag: "複製診斷資訊",
+    updTitle: '電腦端版本', updCheck: '檢查更新', updCur: '目前版本 {v}', updLatest: '目前版本 {v}，已是最新', updAvail: '發現新版本 {v}（目前 {c}）', updNow: '更新', updChecking: '正在檢查…', updInstalling: '正在下載並安裝，完成後會自動重新開啟本頁…', updFail: '檢查更新失敗',
     diagCopied: "已複製診斷資訊（不含金鑰）",
   },
   ja: {
@@ -221,6 +236,7 @@ const T = {
     agWhy_probeFailed: "Antigravity は見つかりましたが、接続に失敗しました。Antigravity を再起動し、それでもだめなら診断情報をコピーして GitHub で報告してください。",
     agWhy_psFailed: "システムのプロセスを調べられません（PowerShell の実行に失敗。セキュリティ ソフトや会社のポリシーでブロックされている可能性）。診断情報をコピーして GitHub で報告してください。",
     copyDiag: "診断情報をコピー",
+    updTitle: 'PC 版のバージョン', updCheck: 'アップデートを確認', updCur: '現在のバージョン {v}', updLatest: '現在のバージョン {v}（最新です）', updAvail: '新しいバージョン {v}（現在 {c}）', updNow: '更新', updChecking: '確認中…', updInstalling: 'ダウンロードしてインストールしています。完了するとこのページが開き直されます…', updFail: 'アップデートの確認に失敗',
     diagCopied: "診断情報をコピーしました（キーは含みません）",
   },
   en: {
@@ -250,6 +266,7 @@ const T = {
     agWhy_probeFailed: "Antigravity was found, but connecting to it failed. Restart Antigravity; if it still fails, copy the diagnostics into a GitHub issue.",
     agWhy_psFailed: "Can’t query running processes (PowerShell failed — possibly blocked by security software or company policy). Please copy the diagnostics into a GitHub issue.",
     copyDiag: "Copy diagnostics",
+    updTitle: 'PC version', updCheck: 'Check for updates', updCur: 'Current version {v}', updLatest: 'Version {v} — up to date', updAvail: 'New version {v} available (current {c})', updNow: 'Update', updChecking: 'Checking…', updInstalling: 'Downloading and installing; this page will reopen when done…', updFail: 'Could not check for updates',
     diagCopied: "Diagnostics copied (no secrets included)",
   },
   ko: {
@@ -279,6 +296,7 @@ const T = {
     agWhy_probeFailed: "Antigravity를 찾았지만 연결에 실패했습니다. Antigravity를 다시 시작하고, 그래도 안 되면 진단 정보를 복사해 GitHub 이슈로 알려 주세요.",
     agWhy_psFailed: "실행 중인 프로세스를 조회할 수 없습니다(PowerShell 실패, 보안 소프트웨어나 회사 정책에 의해 차단되었을 수 있음). 진단 정보를 복사해 GitHub 이슈로 알려 주세요.",
     copyDiag: "진단 정보 복사",
+    updTitle: 'PC 버전', updCheck: '업데이트 확인', updCur: '현재 버전 {v}', updLatest: '현재 버전 {v}, 최신입니다', updAvail: '새 버전 {v}(현재 {c})', updNow: '업데이트', updChecking: '확인 중…', updInstalling: '다운로드 및 설치 중입니다. 완료되면 이 페이지가 다시 열립니다…', updFail: '업데이트 확인 실패',
     diagCopied: "진단 정보를 복사했습니다(비밀 정보 미포함)",
   },
   es: {
@@ -308,6 +326,7 @@ const T = {
     agWhy_probeFailed: "Se encontró Antigravity, pero no se pudo conectar. Reinícialo; si sigue fallando, copia el diagnóstico en un issue de GitHub.",
     agWhy_psFailed: "No se pueden consultar los procesos (falló PowerShell; puede estar bloqueado por software de seguridad o una política de empresa). Copia el diagnóstico en un issue de GitHub.",
     copyDiag: "Copiar diagnóstico",
+    updTitle: 'Versión del PC', updCheck: 'Buscar actualizaciones', updCur: 'Versión actual {v}', updLatest: 'Versión {v}: ya es la última', updAvail: 'Nueva versión {v} (actual {c})', updNow: 'Actualizar', updChecking: 'Buscando…', updInstalling: 'Descargando e instalando; esta página se volverá a abrir al terminar…', updFail: 'No se pudo buscar actualizaciones',
     diagCopied: "Diagnóstico copiado (sin datos secretos)",
   },
   fr: {
@@ -337,6 +356,7 @@ const T = {
     agWhy_probeFailed: "Antigravity a été trouvé, mais la connexion a échoué. Redémarrez-le ; si cela échoue encore, copiez le diagnostic dans une issue GitHub.",
     agWhy_psFailed: "Impossible d’interroger les processus (échec de PowerShell, peut-être bloqué par un logiciel de sécurité ou une stratégie d’entreprise). Copiez le diagnostic dans une issue GitHub.",
     copyDiag: "Copier le diagnostic",
+    updTitle: 'Version PC', updCheck: 'Rechercher des mises à jour', updCur: 'Version actuelle {v}', updLatest: 'Version {v} — à jour', updAvail: 'Nouvelle version {v} (actuelle {c})', updNow: 'Mettre à jour', updChecking: 'Recherche…', updInstalling: 'Téléchargement et installation ; cette page se rouvrira à la fin…', updFail: 'Impossible de rechercher des mises à jour',
     diagCopied: "Diagnostic copié (sans secrets)",
   },
   de: {
@@ -366,6 +386,7 @@ const T = {
     agWhy_probeFailed: "Antigravity wurde gefunden, aber die Verbindung schlug fehl. Starte es neu; falls es weiter fehlschlägt, kopiere die Diagnose in ein GitHub-Issue.",
     agWhy_psFailed: "Prozesse können nicht abgefragt werden (PowerShell fehlgeschlagen, evtl. durch Sicherheitssoftware oder Firmenrichtlinie blockiert). Bitte kopiere die Diagnose in ein GitHub-Issue.",
     copyDiag: "Diagnose kopieren",
+    updTitle: 'PC-Version', updCheck: 'Nach Updates suchen', updCur: 'Aktuelle Version {v}', updLatest: 'Version {v} – aktuell', updAvail: 'Neue Version {v} (aktuell {c})', updNow: 'Aktualisieren', updChecking: 'Wird gesucht…', updInstalling: 'Wird heruntergeladen und installiert; diese Seite öffnet sich danach neu…', updFail: 'Suche nach Updates fehlgeschlagen',
     diagCopied: "Diagnose kopiert (ohne Geheimnisse)",
   },
   ru: {
@@ -395,6 +416,7 @@ const T = {
     agWhy_probeFailed: "Antigravity найден, но подключиться не удалось. Перезапустите его; если не поможет, скопируйте диагностику в issue на GitHub.",
     agWhy_psFailed: "Не удаётся получить список процессов (ошибка PowerShell; возможно, блокирует антивирус или политика компании). Скопируйте диагностику в issue на GitHub.",
     copyDiag: "Копировать диагностику",
+    updTitle: 'Версия для ПК', updCheck: 'Проверить обновления', updCur: 'Текущая версия {v}', updLatest: 'Версия {v} — последняя', updAvail: 'Новая версия {v} (текущая {c})', updNow: 'Обновить', updChecking: 'Проверка…', updInstalling: 'Загрузка и установка; по окончании страница откроется снова…', updFail: 'Не удалось проверить обновления',
     diagCopied: "Диагностика скопирована (без секретов)",
   },
   pt: {
@@ -424,6 +446,7 @@ const T = {
     agWhy_probeFailed: "O Antigravity foi encontrado, mas a ligação falhou. Reinicie-o; se continuar a falhar, copie o diagnóstico para uma issue no GitHub.",
     agWhy_psFailed: "Não é possível consultar os processos (o PowerShell falhou, talvez bloqueado por software de segurança ou política da empresa). Copie o diagnóstico para uma issue no GitHub.",
     copyDiag: "Copiar diagnóstico",
+    updTitle: 'Versão do PC', updCheck: 'Verificar atualizações', updCur: 'Versão atual {v}', updLatest: 'Versão {v} — atualizada', updAvail: 'Nova versão {v} (atual {c})', updNow: 'Atualizar', updChecking: 'Verificando…', updInstalling: 'Baixando e instalando; esta página reabrirá ao terminar…', updFail: 'Não foi possível verificar atualizações',
     diagCopied: "Diagnóstico copiado (sem dados secretos)",
   },
 };
@@ -495,6 +518,7 @@ function render() {
   $('agWhy').style.display = why ? 'block' : 'none';
   if (why) $('agWhyText').textContent = t('agWhy_' + (s.agState || 'pending'));
   if (!s) return;
+  if (!upd) renderUpd();
 
   $('code').textContent = s.code;
   const addrs = s.addrs || [];
@@ -526,11 +550,40 @@ async function refresh() {
   render();
 }
 
+// ---------- 检查更新 ----------
+let upd = null; // 最近一次查到的结果
+function notesFor(notes) { // 中英双语说明：只显示对应语言那段
+  const zh = notes.search(/^##\s*中文\s*$/m), en = notes.search(/^##\s*English\s*$/m);
+  if (zh < 0 || en < 0) return notes.trim();
+  const part = (a, b) => notes.slice(a, b > a ? b : undefined).replace(/^##[^\n]*\n/, '').trim();
+  return lang.startsWith('zh') ? part(zh, en) : part(en, zh);
+}
+function renderUpd() {
+  const st = $('updStatus'), go = $('updGo'), box = $('updNotes');
+  if (!upd) { st.textContent = state?.version ? t('updCur', { v: state.version }) : ''; go.style.display = 'none'; box.style.display = 'none'; return; }
+  if (upd.error) { st.textContent = t('updFail'); go.style.display = 'none'; box.style.display = 'none'; return; }
+  st.textContent = upd.newer ? t('updAvail', { v: upd.latest, c: upd.current }) : t('updLatest', { v: upd.current });
+  go.style.display = upd.newer ? '' : 'none';
+  box.style.display = upd.newer ? 'block' : 'none';
+  if (upd.newer) box.textContent = notesFor(upd.notes || '');
+}
+async function checkUpd(fresh) {
+  $('updStatus').textContent = t('updChecking');
+  try { upd = await api('/admin/api/update' + (fresh ? '?fresh=1' : '')); } catch { upd = { error: true }; }
+  renderUpd();
+}
+
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   try {
     if (b.dataset.copy) return copy(b.dataset.copy);
     if (b.id === 'copyCode' && state) return copy(state.code);
+    if (b.id === 'updCheck') return checkUpd(true);
+    if (b.id === 'updGo') {
+      b.disabled = true; $('updCheck').disabled = true; $('updStatus').textContent = t('updInstalling');
+      try { await api('/admin/api/update/install', {}); } catch (err) { b.disabled = false; $('updCheck').disabled = false; return toast(t('failed', { e: err.message })); }
+      return;
+    }
     if (b.id === 'copyDiag') {
       const d = await api('/admin/api/diagnostics');
       await copy('AG Remote diagnostics\n```json\n' + JSON.stringify(d, null, 2) + '\n```');
@@ -553,9 +606,9 @@ document.addEventListener('click', async e => {
 
 const sel = $('lang');
 sel.innerHTML = LANGS.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
-sel.addEventListener('change', () => { lang = sel.value; try { localStorage.setItem('agr-lang', lang); } catch {} renderStatic(); render(); });
+sel.addEventListener('change', () => { lang = sel.value; try { localStorage.setItem('agr-lang', lang); } catch {} renderStatic(); render(); renderUpd(); });
 
-renderStatic(); render(); refresh();
+renderStatic(); render(); refresh(); checkUpd(false);
 setInterval(refresh, 2000);
 </script>
 </body>
