@@ -199,6 +199,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
         }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             BottomGlow(level = if (aiSpeaking) ai else mic, warm = aiSpeaking, active = !ended && !connecting, dark = dark)
+            LayerToast(bottom = 200.dp) // 通话界面是单独的窗口：提示要显示在它上面（避开底部按钮）
 
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 // 右上角：语音设置

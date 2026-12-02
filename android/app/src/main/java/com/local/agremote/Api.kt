@@ -924,6 +924,31 @@ class Api(private val prefs: Prefs) {
         post("/api/conversations/$id/respond", b)
     }
 
+    /** GitHub 上的最新版本（电脑代查）：版本号、更新说明 */
+    suspend fun latestUpdate(): Pair<String, String>? = runCatching {
+        val o = call(req("/api/update").build())
+        o.optString("version").takeIf { it.isNotBlank() && o.optBoolean("hasApk") }?.let { it to o.optString("notes") }
+    }.getOrNull()
+
+    /** 下载最新安装包（电脑代下），onProgress 给出 0..1 */
+    suspend fun updateApk(onProgress: (Float) -> Unit): ByteArray = withContext(Dispatchers.IO) {
+        val c = client.newBuilder().readTimeout(5, java.util.concurrent.TimeUnit.MINUTES).callTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build()
+        c.newCall(req("/api/update/apk").build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw ApiException(resp.code, "HTTP ${resp.code}")
+            val total = resp.body.contentLength()
+            val out = java.io.ByteArrayOutputStream(if (total > 0) total.toInt() else 1 shl 22)
+            val buf = ByteArray(64 * 1024)
+            resp.body.byteStream().use { ins ->
+                while (true) {
+                    val n = ins.read(buf); if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (total > 0) onProgress(out.size().toFloat() / total)
+                }
+            }
+            out.toByteArray()
+        }
+    }
+
     /** 取电脑上 Antigravity 存的附件文件。 */
     suspend fun media(path: String, cid: String = "", ref: String = ""): ByteArray = withContext(Dispatchers.IO) {
         fun e(s: String) = java.net.URLEncoder.encode(s, "UTF-8")

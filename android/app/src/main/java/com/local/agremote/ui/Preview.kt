@@ -85,6 +85,7 @@ fun PreviewDialog(item: PreviewItem, onClose: () -> Unit) {
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(if (darkStage) Color.Black else MaterialTheme.colorScheme.surface)) {
+            LayerToast(bottom = 48.dp)
             val b = bytes
             when {
                 b == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))

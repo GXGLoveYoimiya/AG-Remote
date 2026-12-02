@@ -2505,6 +2505,20 @@ async function dl(){
       await Promise.all(texts.map(async x => { try { map[x] = await translate(x, to, true); } catch {} }));
       return send(res, 200, { map });
     }
+    // 检查更新：电脑去 GitHub 查最新发布（缓存 30 分钟），安装包也由电脑代下（走电脑网络）
+    if (path === '/api/update' && req.method === 'GET') {
+      const r = await latestRelease();
+      return r ? send(res, 200, { version: r.version, notes: r.notes, hasApk: !!r.apk }) : send(res, 502, { error: '查不到更新' });
+    }
+    if (path === '/api/update/apk' && req.method === 'GET') {
+      const r = await latestRelease();
+      if (!r?.apk) return send(res, 404, { error: '没有安装包' });
+      const up = await fetch(r.apk, { headers: { 'User-Agent': 'AGRemote' }, signal: AbortSignal.timeout(300000) });
+      if (!up.ok || !up.body) return send(res, 502, { error: `下载失败 HTTP ${up.status}` });
+      res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', ...(up.headers.get('content-length') ? { 'Content-Length': up.headers.get('content-length') } : {}) });
+      for await (const chunk of up.body) res.write(chunk);
+      return res.end();
+    }
     if (path === '/api/translate' && req.method === 'POST') {
       const b = await readBody(req);
       return send(res, 200, { text: await translate(String(b.text || ''), String(b.to || 'zh-CN')) });
@@ -3114,6 +3128,21 @@ function voiceLogEvents(id) {
     }
     return out;
   } catch { return null; }
+}
+
+let releaseCache = null; // { at, data }
+async function latestRelease() {
+  if (releaseCache && Date.now() - releaseCache.at < 30 * 60000) return releaseCache.data;
+  try {
+    const r = await fetch('https://api.github.com/repos/GXGLoveYoimiya/AG-Remote/releases/latest',
+      { headers: { 'User-Agent': 'AGRemote', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return releaseCache?.data || null;
+    const j = await r.json();
+    const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name || ''));
+    const data = { version: String(j.tag_name || '').replace(/^v/i, ''), notes: String(j.body || ''), apk: apk?.browser_download_url || '' };
+    releaseCache = { at: Date.now(), data };
+    return data;
+  } catch { return releaseCache?.data || null; }
 }
 
 async function getVoiceChats(id) {

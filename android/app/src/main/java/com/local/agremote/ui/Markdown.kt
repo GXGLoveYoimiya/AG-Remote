@@ -60,6 +60,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -84,10 +88,65 @@ import kotlin.math.ceil
 private sealed interface MdSeg {
     data class Prose(val text: String) : MdSeg
     data class Code(val lang: String, val code: String) : MdSeg
+    /** 表格：aligns 每列 'l' / 'c' / 'r' */
+    data class Table(val header: List<String>, val aligns: List<Char>, val rows: List<List<String>>) : MdSeg
+}
+
+/** 拆表格的一行：去掉首尾的 |，按没转义的 | 分格 */
+private fun tableCells(line: String): List<String> {
+    var t = line.trim()
+    if (t.startsWith("|")) t = t.substring(1)
+    if (t.endsWith("|") && !t.endsWith("\\|")) t = t.dropLast(1)
+    val out = ArrayList<String>(); val cur = StringBuilder(); var code = false
+    var i = 0
+    while (i < t.length) {
+        val c = t[i]
+        when {
+            c == '\\' && i + 1 < t.length && t[i + 1] == '|' -> { cur.append('|'); i++ }
+            c == '`' -> { code = !code; cur.append(c) }
+            c == '|' && !code -> { out += cur.toString().trim(); cur.setLength(0) }
+            else -> cur.append(c)
+        }
+        i++
+    }
+    out += cur.toString().trim()
+    return out
+}
+
+private val tableDelim = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+
+/** 把正文里的 GFM 表格拆出来（表格前后的正文照旧交给 Markwon） */
+private fun splitTables(text: String): List<MdSeg> {
+    if (!text.contains('|')) return listOf(MdSeg.Prose(text))
+    val lines = text.split('\n')
+    val out = ArrayList<MdSeg>(); val buf = ArrayList<String>()
+    fun flush() { val p = buf.joinToString("\n").trim('\n'); if (p.isNotBlank()) out += MdSeg.Prose(p); buf.clear() }
+    var i = 0
+    while (i < lines.size) {
+        val head = lines[i]
+        if (i + 1 < lines.size && head.contains('|') && tableDelim.matches(lines[i + 1])) {
+            val h = tableCells(head); val d = tableCells(lines[i + 1])
+            if (h.size == d.size && h.isNotEmpty()) {
+                val aligns = d.map { val x = it.trim(); when { x.startsWith(":") && x.endsWith(":") -> 'c'; x.endsWith(":") -> 'r'; else -> 'l' } }
+                val rows = ArrayList<List<String>>()
+                var j = i + 2
+                while (j < lines.size && lines[j].isNotBlank() && lines[j].contains('|')) {
+                    val r = tableCells(lines[j]); rows += List(h.size) { r.getOrElse(it) { "" } }; j++
+                }
+                flush(); out += MdSeg.Table(h, aligns, rows); i = j; continue
+            }
+        }
+        buf += head; i++
+    }
+    flush()
+    return out
 }
 
 /** 把围栏代码块拆出来单独渲染（带右上角复制按钮），其余正文仍交给 Markwon。 */
-private fun splitMarkdown(text: String): List<MdSeg> {
+private fun splitMarkdown(text: String): List<MdSeg> =
+    splitFences(text).flatMap { if (it is MdSeg.Prose) splitTables(it.text) else listOf(it) }
+
+private fun splitFences(text: String): List<MdSeg> {
     if (!text.contains("```") && !text.contains("~~~")) return listOf(MdSeg.Prose(text))
     val out = ArrayList<MdSeg>()
     val lines = text.split('\n')
@@ -156,6 +215,85 @@ fun Markdown(text: String, modifier: Modifier = Modifier, sizeSp: Float = 15.5f,
             when (seg) {
                 is MdSeg.Prose -> MarkwonText(seg.text, Modifier.fillMaxWidth(), sizeSp, onLink)
                 is MdSeg.Code -> CodeBlockCard(seg.lang, seg.code, onLink)
+                is MdSeg.Table -> TableCard(seg, sizeSp, onLink)
+            }
+        }
+    }
+}
+
+/** 单元格里的行内格式：粗体、斜体、行内代码、删除线、链接、<br> 换行 */
+@Composable
+private fun cellText(src: String, onLink: ((String) -> Unit)?): androidx.compose.ui.text.AnnotatedString {
+    val ctx = LocalContext.current
+    val linkColor = accentText(MaterialTheme.colorScheme.primary)
+    val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val re = Regex("\\*\\*(.+?)\\*\\*|__(.+?)__|~~(.+?)~~|`([^`]+)`|\\[([^\\]]+)]\\(([^)\\s]+)[^)]*\\)|(?<![\\w*])\\*([^*]+)\\*(?!\\w)|<br\\s*/?>", RegexOption.IGNORE_CASE)
+    return remember(src, linkColor, codeBg) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            fun plain(t: String) = append(t.replace("\\*", "*").replace("\\_", "_"))
+            var pos = 0
+            for (m in re.findAll(src)) {
+                plain(src.substring(pos, m.range.first)); pos = m.range.last + 1
+                val g = m.groupValues
+                when {
+                    g[1].isNotEmpty() || g[2].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { plain(g[1].ifEmpty { g[2] }) }
+                    g[3].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { plain(g[3]) }
+                    g[4].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeBg)) { append(g[4]) }
+                    g[5].isNotEmpty() -> {
+                        val url = g[6]
+                        withLink(androidx.compose.ui.text.LinkAnnotation.Clickable(url, androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = linkColor))) {
+                            if (onLink != null) onLink(url) else openWebLink(ctx, url)
+                        }) { plain(g[5]) }
+                    }
+                    g[7].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { plain(g[7]) }
+                    else -> append('\n')
+                }
+            }
+            plain(src.substring(pos))
+        }
+    }
+}
+
+/** Markdown 表格：列宽按内容（太宽的列折行），整张表放不下时可以左右滑动；带边框和表头底色 */
+@Composable
+private fun TableCard(t: MdSeg.Table, sizeSp: Float, onLink: ((String) -> Unit)?) {
+    val cs = MaterialTheme.colorScheme
+    val line = cs.outlineVariant
+    val headBg = cs.surfaceContainerHigh
+    val shape = RoundedCornerShape(10.dp)
+    val cols = t.header.size
+    val all = listOf(t.header) + t.rows
+    val texts = all.map { r -> r.map { cellText(it, onLink) } }
+    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = androidx.compose.ui.unit.TextUnit(sizeSp * 0.92f, androidx.compose.ui.unit.TextUnitType.Sp))
+    val grid = remember { object { var colX = IntArray(0); var rowY = IntArray(0) } }
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Box(Modifier.clip(shape).border(1.dp, line, shape).horizontalScroll(rememberScrollState())) {
+            androidx.compose.ui.layout.Layout(
+                modifier = Modifier.drawBehind {
+                    if (grid.rowY.size > 1) drawRect(headBg, size = androidx.compose.ui.geometry.Size(size.width, grid.rowY[1].toFloat()))
+                    val w = 1.dp.toPx()
+                    for (k in 1 until grid.rowY.size - 1) drawLine(line, androidx.compose.ui.geometry.Offset(0f, grid.rowY[k].toFloat()), androidx.compose.ui.geometry.Offset(size.width, grid.rowY[k].toFloat()), w)
+                    for (k in 1 until grid.colX.size - 1) drawLine(line, androidx.compose.ui.geometry.Offset(grid.colX[k].toFloat(), 0f), androidx.compose.ui.geometry.Offset(grid.colX[k].toFloat(), size.height), w)
+                },
+                content = {
+                    texts.forEachIndexed { r, row ->
+                        row.forEachIndexed { c, txt ->
+                            Text(txt, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = style,
+                                fontWeight = if (r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                                textAlign = when (t.aligns.getOrElse(c) { 'l' }) { 'c' -> androidx.compose.ui.text.style.TextAlign.Center; 'r' -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
+                        }
+                    }
+                },
+            ) { ms, _ ->
+                val maxCol = 240.dp.roundToPx(); val minCol = 48.dp.roundToPx()
+                val widths = IntArray(cols) { c -> (0 until all.size).maxOf { r -> ms[r * cols + c].maxIntrinsicWidth(Int.MAX_VALUE) }.coerceIn(minCol, maxCol) }
+                val placeables = ms.mapIndexed { i, m -> m.measure(androidx.compose.ui.unit.Constraints.fixedWidth(widths[i % cols])) }
+                val heights = IntArray(all.size) { r -> (0 until cols).maxOf { c -> placeables[r * cols + c].height } }
+                grid.colX = IntArray(cols + 1).also { for (c in 0 until cols) it[c + 1] = it[c] + widths[c] }
+                grid.rowY = IntArray(all.size + 1).also { for (r in all.indices) it[r + 1] = it[r] + heights[r] }
+                layout(grid.colX[cols], grid.rowY[all.size]) {
+                    placeables.forEachIndexed { i, p -> p.place(grid.colX[i % cols], grid.rowY[i / cols]) }
+                }
             }
         }
     }

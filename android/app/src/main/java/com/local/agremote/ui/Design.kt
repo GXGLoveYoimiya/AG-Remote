@@ -3,6 +3,10 @@ package com.local.agremote.ui
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -183,19 +188,25 @@ fun UsageCard(name: String, usedFraction: Double, resetText: String, desc: Strin
 
 /** 底部的撤销提示：跟随当前浅/深色模式的圆角提示条 + “撤销”按钮，几秒后自动消失。 */
 @Composable
-fun UndoBar(vm: com.local.agremote.AppViewModel, modifier: Modifier = Modifier) {
+fun UndoBar(vm: com.local.agremote.AppViewModel, modifier: Modifier = Modifier, bottom: androidx.compose.ui.unit.Dp = 96.dp) {
     val host = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
+    // 只有最上面一层（打开着的弹窗/底部面板，没有就是主界面）显示提示，免得被弹窗挡住或者显示两遍
+    val key = androidx.compose.runtime.remember { Any() }
+    androidx.compose.runtime.DisposableEffect(key) { ToastLayers.stack.add(key); onDispose { ToastLayers.stack.remove(key) } }
+    fun top() = ToastLayers.stack.lastOrNull() === key
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val undoLabel = tr("撤销")
     // 普通提示也用同一个提示条（不用系统自带的 Toast）
     androidx.compose.runtime.LaunchedEffect(Unit) {
         vm.toast.collect { msg ->
+            if (!top()) return@collect
             host.currentSnackbarData?.dismiss()
             scope.launch { host.showSnackbar(I18n.translateToast(msg), duration = androidx.compose.material3.SnackbarDuration.Short) }
         }
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         vm.undo.collect { u ->
+            if (!top()) return@collect
             host.currentSnackbarData?.dismiss() // 新的顶掉旧的
             scope.launch {
                 val r = host.showSnackbar(I18n.t(I18n.currentLang, u.message), actionLabel = undoLabel, duration = androidx.compose.material3.SnackbarDuration.Short)
@@ -203,18 +214,41 @@ fun UndoBar(vm: com.local.agremote.AppViewModel, modifier: Modifier = Modifier) 
             }
         }
     }
-    androidx.compose.material3.SnackbarHost(host, modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp)) { d ->
+    // 键盘弹出时跟着上移，不被键盘挡住
+    androidx.compose.material3.SnackbarHost(host, modifier
+        .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.ime.union(androidx.compose.foundation.layout.WindowInsets.navigationBars))
+        .padding(start = 16.dp, end = 16.dp, bottom = bottom)) { d ->
+        // 自己画：系统 Snackbar 外面自带一圈边距，阴影/边框会画在那圈外面，看起来像套了两层框
         val shape = RoundedCornerShape(16.dp)
-        androidx.compose.material3.Snackbar(
-            d,
-            modifier = Modifier
-                .shadow(6.dp, shape)
-                .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape),
+        Surface(
             shape = shape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            actionColor = accentText(),
-        )
+            shadowElevation = 4.dp,
+            border = androidx.compose.foundation.BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(d.visuals.message, Modifier.weight(1f).padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+                val action = d.visuals.actionLabel
+                if (action != null) androidx.compose.material3.TextButton(onClick = { d.performAction() }) { Text(action, color = accentText()) }
+                else Spacer(Modifier.width(10.dp))
+            }
+        }
+    }
+}
+
+private object ToastLayers { val stack = mutableListOf<Any>() }
+
+/** 提示条要用的 ViewModel（主界面提供；弹窗、底部面板里用 [LayerToast] 显示提示） */
+val LocalToastVm = androidx.compose.runtime.staticCompositionLocalOf<com.local.agremote.AppViewModel?> { null }
+
+/** 放在单独窗口（Dialog / 底部面板）里的提示条：显示在这个窗口之上，不会被它挡住 */
+@Composable
+fun LayerToast(bottom: androidx.compose.ui.unit.Dp = 24.dp) {
+    val vm = LocalToastVm.current ?: return
+    androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+        UndoBar(vm, Modifier, bottom)
     }
 }
 
@@ -375,5 +409,6 @@ fun AppBottomSheet(
             if (onBack != null) onBack() else dismiss()
         }
         content(dismiss)
+        LayerToast()
     }
 }

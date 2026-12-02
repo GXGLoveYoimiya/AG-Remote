@@ -72,11 +72,13 @@ class MainActivity : ComponentActivity() {
             com.local.agremote.ui.I18n.currentLang = resolvedLang
             androidx.compose.runtime.CompositionLocalProvider(
                 com.local.agremote.ui.LocalAppLang provides resolvedLang,
+                com.local.agremote.ui.LocalToastVm provides vm,
             ) {
                 AgAppTheme(themeCfg) {
                     Box(androidx.compose.ui.Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                         Root(vm)
                         com.local.agremote.ui.UndoBar(vm, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+                        com.local.agremote.ui.UpdateDialog(vm)
                     }
                 }
             }

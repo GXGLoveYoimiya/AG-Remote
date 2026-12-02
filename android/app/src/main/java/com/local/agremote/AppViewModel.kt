@@ -99,6 +99,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _account = MutableStateFlow<Account?>(null)
     val account = _account.asStateFlow()
 
+    /** 检查更新：有新版本时 = (版本号, 更新说明)；下载进度 null=没在下 */
+    data class UpdateInfo(val version: String, val notes: String)
+    private val _update = MutableStateFlow<UpdateInfo?>(null); val update = _update.asStateFlow()
+    private val _updateProgress = MutableStateFlow<Float?>(null); val updateProgress = _updateProgress.asStateFlow()
+    private var updateChecked = false
+
+    /** 每次启动查一次（App 进程活着时回到前台不重复查） */
+    fun checkUpdate() {
+        if (updateChecked) return
+        updateChecked = true
+        viewModelScope.launch {
+            var r: Pair<String, String>? = null
+            repeat(5) { // 刚启动可能还没连上电脑：隔几秒再试
+                r = api.latestUpdate(); if (r != null) return@repeat
+                kotlinx.coroutines.delay(4000)
+            }
+            val (ver, notes) = r ?: return@launch
+            val cur = runCatching { getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName }.getOrNull().orEmpty()
+            if (newerVersion(ver, cur)) _update.value = UpdateInfo(ver, notes)
+        }
+    }
+
+    fun dismissUpdate() { _update.value = null }
+
+    fun installUpdate() {
+        val u = _update.value ?: return
+        if (_updateProgress.value != null) return
+        _updateProgress.value = 0f
+        viewModelScope.launch {
+            runCatching { api.updateApk { p -> _updateProgress.value = p } }
+                .onSuccess { bytes ->
+                    _update.value = null
+                    com.local.agremote.ui.openExternally(getApplication(), bytes, "AGRemote-${u.version}.apk", "application/vnd.android.package-archive")
+                }
+                .onFailure { _toast.tryEmit("下载更新失败：" + err(it)) }
+            _updateProgress.value = null
+        }
+    }
+
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toast = _toast.asSharedFlow()
     fun showToast(msg: String) { _toast.tryEmit(msg) }
@@ -1963,4 +2002,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "连不上电脑（${prefs.host}:${prefs.port}），检查电脑端服务和 Tailscale"
         else -> e.message ?: e.javaClass.simpleName
     }
+}
+
+/** a 比 b 新（按点分的数字逐段比，1.3 > 1.2.9，1.3 == 1.3.0） */
+internal fun newerVersion(a: String, b: String): Boolean {
+    fun parts(v: String) = v.trim().removePrefix("v").split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+    val x = parts(a); val y = parts(b)
+    for (i in 0 until maxOf(x.size, y.size)) { val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }; if (d != 0) return d > 0 }
+    return false
 }
