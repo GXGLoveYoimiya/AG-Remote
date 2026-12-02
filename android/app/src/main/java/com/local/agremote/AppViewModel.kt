@@ -748,15 +748,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setPinnedSort(mode: String, currentIds: List<String>) {
         if (mode == "custom" && _pinnedSort.value != "custom") setPinnedOrder(currentIds)
         prefs.pinnedSort = mode; _pinnedSort.value = mode
+        viewModelScope.launch { runCatching { api.setPinned(sort = mode) } } // 同步到电脑
     }
-    private fun setPinnedOrder(ids: List<String>) { prefs.pinnedOrder = ids; _pinnedOrder.value = ids }
+    private fun setPinnedOrder(ids: List<String>) {
+        prefs.pinnedOrder = ids; _pinnedOrder.value = ids
+        viewModelScope.launch { runCatching { api.setPinned(order = ids) } } // 同步到电脑
+    }
     /** 拖动置顶对话换位置（steps 为正往下、为负往上）；拖动后自动切到“自定义顺序”（同电脑端） */
     fun movePinnedBy(id: String, steps: Int, shownIds: List<String>) {
         val l = shownIds.toMutableList(); val i = l.indexOf(id)
         if (i < 0 || steps == 0) return
         l.removeAt(i); l.add((i + steps).coerceIn(0, l.size), id)
         setPinnedOrder(l)
-        if (_pinnedSort.value != "custom") { prefs.pinnedSort = "custom"; _pinnedSort.value = "custom" }
+        if (_pinnedSort.value != "custom") { prefs.pinnedSort = "custom"; _pinnedSort.value = "custom"; viewModelScope.launch { runCatching { api.setPinned(sort = "custom") } } }
     }
 
     /** 自定义顺序下把某个置顶对话上移/下移一位（shownIds = 当前显示的顺序） */
@@ -840,6 +844,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _sandboxMode.value = st.enableTerminalSandbox
         _autoExecPolicy.value = st.autoExecutionPolicy
         _groups.value = st.groups
+        // 置顶会话的排序和自定义顺序以电脑为准
+        st.pinnedSort?.let { if (it != _pinnedSort.value) { prefs.pinnedSort = it; _pinnedSort.value = it } }
+        st.pinnedOrder?.let { if (it != _pinnedOrder.value) { prefs.pinnedOrder = it; _pinnedOrder.value = it } }
     }
 
     private val _skills = MutableStateFlow<List<Skill>>(emptyList())

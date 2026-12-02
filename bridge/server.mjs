@@ -8,7 +8,7 @@ import tls from 'node:tls';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
 import { networkInterfaces, hostname, release, tmpdir } from 'node:os';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, openSync, readSync, closeSync, renameSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -793,7 +793,7 @@ function listDiskConversations() {
         workspace: ws,
         pinned: !!a.pinned,
         archived: !!a.archived,
-        unread: !!a.markedAsUnread || (!!viewed && !!updated && Date.parse(updated) - Date.parse(viewed) > 3000),
+        unread: isUnread(a, updated),
         waiting: false,
         permissionPreset: a.permissionPreset || '',
         groupId: a.groupId || '',
@@ -832,7 +832,7 @@ function formatTrajectorySummary(id, s) {
     pinned: !!a.pinned,
     archived: !!a.archived,
     // 官方逻辑：手动标了未读，或者最后一次查看之后又有新动静
-    unread: !!a.markedAsUnread || (!!viewed && Date.parse(updated) - Date.parse(viewed) > 3000),
+    unread: isUnread(a, updated),
     waiting: (s.waitingSteps || []).length > 0,
     permissionPreset: a.permissionPreset || '',
     groupId: a.conversationGroupId || a.groupId || '',
@@ -865,11 +865,21 @@ async function getConversationMeta(id) {
   return null;
 }
 
+/** 未读：和电脑端 Antigravity 同一个判断（手动标了未读，或最后修改时间的整秒数晚于最后查看时间；从没看过也算未读） */
+function isUnread(a, updated) {
+  if (a?.markedAsUnread) return true;
+  const mod = Date.parse(updated || '');
+  if (!Number.isFinite(mod)) return false;
+  const viewed = Date.parse(a?.lastUserViewTime || '');
+  return Math.floor(mod / 1000) > (Number.isFinite(viewed) ? viewed / 1000 : 0);
+}
+
 async function annotate(id, b) {
   const ann = {};
   if (typeof b.title === 'string') ann.title = b.title.trim().slice(0, 200);
   if (typeof b.pinned === 'boolean') ann.pinned = b.pinned;
   if (typeof b.unread === 'boolean') ann.markedAsUnread = b.unread;
+  if (b.unread === false) ann.lastUserViewTime = new Date().toISOString();
   if (typeof b.archived === 'boolean') { ann.archived = b.archived; ann.archivalStatusTimestamp = new Date().toISOString(); }
   if (b.viewed) { ann.lastUserViewTime = new Date().toISOString(); ann.markedAsUnread = false; }
   if (typeof b.permissionPreset === 'string' && b.permissionPreset) ann.permissionPreset = b.permissionPreset;
@@ -2335,6 +2345,33 @@ async function refreshServerConfig(force = false) {
   return serverConfigInfo;
 }
 
+const APP_STORAGE = join(process.env.APPDATA || '', 'Antigravity', 'app_storage.json');
+function readPinnedPrefs() {
+  try {
+    const d = JSON.parse(readFileSync(APP_STORAGE, 'utf8'));
+    let order = [];
+    try { const v = JSON.parse(d.pinned_conversations_order || '[]'); if (Array.isArray(v)) order = v.map(String); } catch {}
+    const s = String(d.pinned_conversations_sort || 'custom');
+    const sort = s === 'last_updated' || s === 'last-updated' ? 'last_updated' : s === 'last_user_prompt' ? 'last_user_prompt' : 'custom';
+    return { pinnedOrder: order, pinnedSort: sort };
+  } catch { return { pinnedOrder: [], pinnedSort: 'custom' }; }
+}
+/** 写回电脑端（读完整个文件只改这两项再写回；电脑端每次写也是先读文件再改，不会冲掉别的设置） */
+function writePinnedPrefs(b) {
+  const d = JSON.parse(readFileSync(APP_STORAGE, 'utf8'));
+  if (Array.isArray(b.order)) d.pinned_conversations_order = JSON.stringify(b.order.map(String));
+  if (['last_updated', 'last_user_prompt', 'custom'].includes(b.sort)) d.pinned_conversations_sort = b.sort;
+  const tmp = APP_STORAGE + '.agr.tmp';
+  writeFileSync(tmp, JSON.stringify(d, null, 2));
+  renameSync(tmp, APP_STORAGE);
+}
+// 电脑上调整了置顶顺序/排序：推给手机
+let pinnedSig = JSON.stringify(readPinnedPrefs());
+setInterval(() => {
+  const now = JSON.stringify(readPinnedPrefs());
+  if (now !== pinnedSig) { pinnedSig = now; push({ type: 'sync', ...syncInfo() }); }
+}, 3000).unref();
+
 function syncInfo(st = jetbox) {
   const us = st?.userConfig?.userSettings || {};
   const grpObj = st?.userConfig?.conversationGroups?.groups || {};
@@ -2350,6 +2387,7 @@ function syncInfo(st = jetbox) {
     autoExecutionPolicy: us.autoExecutionPolicy || '',
     sandboxAvailable: serverConfigInfo.sandboxAvailable,
     groups,
+    ...readPinnedPrefs(),
     plugins: Object.values(st?.userConfig?.plugins || {}).map(x => x?.installedFrom?.id).filter(Boolean),
     voice: voiceSettings(st),
   };
@@ -2892,6 +2930,11 @@ async function dl(){
     if (path === '/api/connectors/toggle' && req.method === 'POST') { await toggleConnector(await readBody(req)); return send(res, 200, { ok: true }); }
     if (path === '/api/sync' && req.method === 'GET') { await Promise.all([freshJetbox(), refreshServerConfig()]); return send(res, 200, syncInfo()); }
     if (path === '/api/sync' && req.method === 'POST') { await writeSync(await readBody(req)); return send(res, 200, { ok: true }); }
+    if (path === '/api/pinned' && req.method === 'POST') {
+      writePinnedPrefs(await readBody(req));
+      pinnedSig = JSON.stringify(readPinnedPrefs());
+      return send(res, 200, { ok: true, ...readPinnedPrefs() });
+    }
     if (path === '/api/groups' && req.method === 'POST') return send(res, 200, await manageGroup(await readBody(req)));
     if (path === '/api/voice/config' && req.method === 'GET') return send(res, 200, await voiceConfig());
     // 手机没带对话发起通话时，电脑端会新建对话：手机用这个查到它，好读取电脑保存的语音记录

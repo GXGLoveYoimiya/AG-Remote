@@ -251,6 +251,9 @@ data class SyncState(
     val autoExecutionPolicy: String = "",
     val sandboxAvailable: Boolean = false,
     val groups: List<ConvGroup> = emptyList(),
+    /** 置顶会话的排序与自定义顺序（存在电脑端，和电脑同步）；null = 电脑端没给 */
+    val pinnedSort: String? = null,
+    val pinnedOrder: List<String>? = null,
 )
 
 /** Antigravity 官方额度汇总里的一个限额（每周 / 5 小时）。 */
@@ -997,6 +1000,11 @@ class Api(private val prefs: Prefs) {
 
     // ---------- 和电脑同步：当前模型、权限、沙盒、分组 ----------
     suspend fun sync(): SyncState = parseSync(call(req("/api/sync").build()))
+    /** 置顶会话的排序/自定义顺序写回电脑 */
+    suspend fun setPinned(sort: String? = null, order: List<String>? = null) {
+        val b = JSONObject(); sort?.let { b.put("sort", it) }; order?.let { b.put("order", JSONArray(it)) }
+        post("/api/pinned", b)
+    }
     suspend fun setSync(
         model: String? = null,
         preset: String? = null,
@@ -1218,6 +1226,8 @@ class Api(private val prefs: Prefs) {
             autoExecutionPolicy = o.optString("autoExecutionPolicy"),
             sandboxAvailable = o.optBoolean("sandboxAvailable"),
             groups = groups,
+            pinnedSort = o.optString("pinnedSort").takeIf { it.isNotBlank() },
+            pinnedOrder = o.optJSONArray("pinnedOrder")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },
         )
     }
 
