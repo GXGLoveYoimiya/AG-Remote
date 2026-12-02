@@ -232,7 +232,7 @@ fun ChatScreen(
     var moreMenu by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val askPaletteMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.startVoice() else Toast.makeText(ctx, I18n.t("需要麦克风权限才能语音输入"), Toast.LENGTH_SHORT).show()
+        if (ok) vm.startVoice() else vm.showToast("需要麦克风权限才能语音输入")
     }
     LaunchedEffect(Unit) {
         vm.paletteAction.collect { act ->
@@ -1979,7 +1979,7 @@ private fun ThinkingBody(vm: AppViewModel, chatId: String, step: Step) {
         runCatching { Translator.translate(step.thinking, targetLang) }
             .onSuccess { translated = it }
             .onFailure {
-                Toast.makeText(ctx, I18n.translateToast("翻译失败：${it.message}"), Toast.LENGTH_SHORT).show()
+                vm.showToast("翻译失败：${it.message}")
                 vm.setThinkingZh(chatId, step.i, false)
             }
         busy = false
@@ -2550,7 +2550,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
         vm.stopVoice("keep")
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.startVoice() else Toast.makeText(ctx, I18n.t("需要麦克风权限才能语音输入"), Toast.LENGTH_SHORT).show()
+        if (ok) vm.startVoice() else vm.showToast("需要麦克风权限才能语音输入")
     }
     fun startVoice() {
         val full = textState.text.toString()
@@ -2577,7 +2577,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val voiceCfg by vm.voiceCfg.collectAsState()
     val showVoiceMode = voiceCfg.available && !hasContent && !canStop
     val askVoiceMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.startVoiceCall() else Toast.makeText(ctx, I18n.t("需要麦克风权限才能语音通话"), Toast.LENGTH_SHORT).show()
+        if (ok) vm.startVoiceCall() else vm.showToast("需要麦克风权限才能语音通话")
     }
     fun startVoiceMode() {
         focusManager.clearFocus()

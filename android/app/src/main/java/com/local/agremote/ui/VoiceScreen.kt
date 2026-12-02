@@ -469,7 +469,7 @@ fun VoiceSettingsContent(vm: AppViewModel, inCall: Boolean = false) {
                     DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                         cfg.speeds.forEach { sp ->
                             DropdownMenuItem(text = { Text(speedLabel(sp)) }, onClick = { speedMenu = false; vm.saveVoice(speed = sp) },
-                                trailingIcon = { if (sp == s.speed) Icon(Icons.Rounded.Check, null) })
+                                trailingIcon = { if (sp == s.speed) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) })
                         }
                     }
                 }

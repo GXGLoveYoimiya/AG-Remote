@@ -439,7 +439,7 @@ fun CommandPaletteDialog(
                             DropdownMenu(
                                 expanded = modeMenu,
                                 onDismissRequest = { modeMenu = false },
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 containerColor = sheetCardColor(),
                             ) {
                                 modes.forEach { (id, label) ->

@@ -835,7 +835,7 @@ fun BrowserDialog(
                             Box {
                                 var webMenu by remember { mutableStateOf(false) }
                                 IconButton(onClick = { webMenu = true }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.MoreVert, tr("更多操作")) }
-                                DropdownMenu(webMenu, { webMenu = false }, shape = RoundedCornerShape(24.dp), containerColor = sheetCardColor()) {
+                                DropdownMenu(webMenu, { webMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                                     Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         RoundAction(Icons.AutoMirrored.Rounded.ArrowBack, tr("后退"), canBack) { webMenu = false; webViewRef?.goBack() }
                                         RoundAction(Icons.AutoMirrored.Rounded.ArrowForward, tr("前进"), canForward) { webMenu = false; webViewRef?.goForward() }
@@ -856,7 +856,7 @@ fun BrowserDialog(
                                         DropdownMenu(netMenu, { netMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                                             listOf(true to tr("电脑网络"), false to tr("手机网络")).forEach { (pc, label) ->
                                                 DropdownMenuItem(text = { Text(label) },
-                                                    trailingIcon = { if (pc == viaPc) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                                                    trailingIcon = { if (pc == viaPc) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
                                                     onClick = {
                                                         netMenu = false; webMenu = false
                                                         if (pc != viaPc) {
@@ -874,7 +874,7 @@ fun BrowserDialog(
                                         DropdownMenu(engineMenu, { engineMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                                             SEARCH_ENGINES.forEach { (key, name, _) ->
                                                 DropdownMenuItem(text = { Text(tr(name)) },
-                                                    trailingIcon = { if (key == engineKey) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                                                    trailingIcon = { if (key == engineKey) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
                                                     onClick = { engineMenu = false; webMenu = false; engineKey = key; vm.prefs.searchEngine = key })
                                             }
                                         }
@@ -1118,7 +1118,7 @@ fun BrowserDialog(
                                                     }
                                                     // 跳 App（bilibili://、intent://…）：只放行你亲手点的；网页自己偷偷发起的跳转仍然拦截
                                                     if (request.hasGesture()) {
-                                                        openAppLink(ctx, u) { fallback -> view?.loadUrl(fallback, webLangHeaders) }
+                                                        openAppLink(ctx, u, onToast = { vm.showToast(it) }) { fallback -> view?.loadUrl(fallback, webLangHeaders) }
                                                     }
                                                     return true
                                                 }
@@ -1215,7 +1215,7 @@ fun BrowserDialog(
                                                             val u = req?.url?.toString() ?: return false
                                                             if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("about:") ||
                                                                 u.startsWith("blob:") || u.startsWith("data:") || u.startsWith("javascript:")) return false
-                                                            if (req.hasGesture()) openAppLink(ctx, u) { fb -> v?.loadUrl(fb) }
+                                                            if (req.hasGesture()) openAppLink(ctx, u, onToast = { vm.showToast(it) }) { fb -> v?.loadUrl(fb) }
                                                             return true
                                                         }
                                                     }
@@ -2542,7 +2542,7 @@ private fun BrowserSyncHome(
 }
 
 /** 网页里点的“在 App 中打开”链接：交给手机上对应的 App；没装就走网页提供的备用网址，再不行提示。 */
-private fun openAppLink(ctx: android.content.Context, url: String, onFallback: (String) -> Unit) {
+private fun openAppLink(ctx: android.content.Context, url: String, onToast: (String) -> Unit, onFallback: (String) -> Unit) {
     val intent = runCatching {
         if (url.startsWith("intent:")) android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
         else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
@@ -2557,9 +2557,9 @@ private fun openAppLink(ctx: android.content.Context, url: String, onFallback: (
     } catch (_: android.content.ActivityNotFoundException) {
         val fb = intent.getStringExtra("browser_fallback_url")
         if (fb != null && (fb.startsWith("https://") || fb.startsWith("http://"))) onFallback(fb)
-        else android.widget.Toast.makeText(ctx, I18n.t("没有可以打开这个链接的应用"), android.widget.Toast.LENGTH_SHORT).show()
+        else onToast("没有可以打开这个链接的应用")
     } catch (_: SecurityException) {
-        android.widget.Toast.makeText(ctx, I18n.t("没有可以打开这个链接的应用"), android.widget.Toast.LENGTH_SHORT).show()
+        onToast("没有可以打开这个链接的应用")
     }
 }
 

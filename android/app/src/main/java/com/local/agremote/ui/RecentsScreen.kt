@@ -299,7 +299,7 @@ private fun FilterMenuItem(label: String, icon: ImageVector, selected: Boolean, 
     DropdownMenuItem(
         text = { Text(label, color = if (selected) ac else MaterialTheme.colorScheme.onSurface) },
         leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = if (selected) ac else MaterialTheme.colorScheme.onSurfaceVariant) },
-        trailingIcon = { if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = ac) },
+        trailingIcon = { if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
         onClick = onClick,
     )
 }

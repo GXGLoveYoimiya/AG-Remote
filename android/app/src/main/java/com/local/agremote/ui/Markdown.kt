@@ -314,6 +314,7 @@ val LocalChatListState = androidx.compose.runtime.staticCompositionLocalOf<andro
 @Composable
 private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)? = null) {
     val ctx = LocalContext.current
+    val toastVm = LocalToastVm.current
     var copied by remember(code) { mutableStateOf(false) }
     val isMd = remember(lang) { lang.equals("markdown", true) || lang.equals("md", true) }
     var showSource by remember(code, isMd) { mutableStateOf(false) }
@@ -330,7 +331,10 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
             cm.setPrimaryClip(ClipData.newHtmlText("code", sp.toString().trimEnd(), html))
         } else cm.setPrimaryClip(ClipData.newPlainText("code", code))
         copied = true
-        if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, I18n.t("已复制"), Toast.LENGTH_SHORT).show()
+        if (Build.VERSION.SDK_INT < 33) {
+            if (toastVm != null) toastVm.showToast("已复制")
+            else Toast.makeText(ctx, I18n.t("已复制"), Toast.LENGTH_SHORT).show()
+        }
     }
     val lines = remember(code) { code.trimEnd('\n').split('\n') }
     val codeStyle = MaterialTheme.typography.bodyMedium.copy(
@@ -413,7 +417,7 @@ private fun CodeBlockCard(lang: String, code: String, onLink: ((String) -> Unit)
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, tr("更多")) }
-                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                             androidx.compose.material3.DropdownMenuItem(text = { Text(tr("分享")) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
                                 menu = false
                                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, code) }

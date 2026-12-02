@@ -188,7 +188,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                             if (hosts.size > 1) Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    DropdownMenu(pickHostMenu, { pickHostMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = sheetCardColor()) {
+                    DropdownMenu(pickHostMenu, { pickHostMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                         hosts.forEach { h ->
                             DropdownMenuItem(
                                 text = { Text(h.name.ifBlank { h.host }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -221,7 +221,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                             IconButton(onClick = { pinnedMenu = true }, modifier = Modifier.size(32.dp)) {
                                 Icon(Icons.Rounded.MoreVert, tr("排序方式"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            DropdownMenu(pinnedMenu, { pinnedMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = sheetCardColor()) {
+                            DropdownMenu(pinnedMenu, { pinnedMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                                 Text(tr("排序方式"), Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 listOf("last_updated" to tr("最近更新"), "last_user_prompt" to tr("最近提问"), "custom" to tr("自定义顺序")).forEach { (k, label) ->
@@ -269,7 +269,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                                 tint = if (filterActive) accentText() else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        DropdownMenu(sortMenu, { sortMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = sheetCardColor()) {
+                        DropdownMenu(sortMenu, { sortMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                             Text(tr("排序方式"), Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             DropdownMenuItem(
@@ -685,7 +685,7 @@ fun ConvActionMenus(
                         val cur = projects.find { c.id in it.conversations }
                         projects.filter { !it.sidecar }.forEach { p ->
                             DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) },
-                                trailingIcon = { if (p.id == cur?.id) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                                trailingIcon = { if (p.id == cur?.id) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
                                 onClick = { onDismiss(); if (p.id != cur?.id) vm.moveConversation(c.id, p.id) })
                         }
                         if (projects.none { !it.sidecar }) DropdownMenuItem(text = { Text(tr("还没有项目")) }, enabled = false, onClick = {})
@@ -703,7 +703,7 @@ fun ConvActionMenus(
                             DropdownMenuItem(
                                 text = { Text(g.name) },
                                 leadingIcon = { Icon(Icons.Rounded.Folder, null) },
-                                trailingIcon = { if (isCur) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) },
+                                trailingIcon = { if (isCur) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
                                 onClick = { onDismiss(); vm.moveToGroup(c.id, if (isCur) "" else g.id) },
                             )
                         }
