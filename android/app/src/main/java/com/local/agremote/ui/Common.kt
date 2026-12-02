@@ -1,5 +1,6 @@
 package com.local.agremote.ui
 
+import androidx.compose.ui.composed
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -159,14 +160,20 @@ fun Modifier.noSheetOverscroll(): Modifier {
 }
 
 /** 弹窗里的列表：甩到顶/底剩下的惯性不交给弹窗（弹窗不跳动），往上拉也不拖弹窗；只有手指主动往下拉到顶才拖动弹窗。 */
-fun Modifier.sheetFlingGuard(): Modifier = this.nestedScroll(SheetFlingGuard)
+fun Modifier.sheetFlingGuard(): Modifier = this.composed { nestedScroll(androidx.compose.runtime.remember { SheetFlingGuard() }) }
 
-private object SheetFlingGuard : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+private class SheetFlingGuard : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    /** 这次手势里手指已经把弹窗往下拖了：松手时的速度要交给弹窗，它才能顺着手势收起/回弹，不会卡一下 */
+    private var pulling = false
     override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
-                              source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
-        if (available.y < 0 || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) available.copy(x = 0f)
-        else androidx.compose.ui.geometry.Offset.Zero
+                              source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+        val user = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        if (user && available.y > 0) { pulling = true; return androidx.compose.ui.geometry.Offset.Zero }
+        return if (available.y < 0 || !user) available.copy(x = 0f) else androidx.compose.ui.geometry.Offset.Zero
+    }
     override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity) = androidx.compose.ui.unit.Velocity.Zero
-    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
-        available.copy(x = 0f)
+    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+        if (pulling) { pulling = false; return androidx.compose.ui.unit.Velocity.Zero } // 交给弹窗
+        return available.copy(x = 0f) // 内容甩到顶/底剩下的惯性不交给弹窗
+    }
 }
