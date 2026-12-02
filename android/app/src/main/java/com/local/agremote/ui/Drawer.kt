@@ -1,5 +1,6 @@
 package com.local.agremote.ui
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -113,10 +114,12 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
     val sidecarConvIds = remember(projects) {
         projects.filter { it.sidecar }.flatMapTo(HashSet()) { it.conversations }
     }
-    val nonSidecarProjects = remember(projects) { projects.filter { !it.sidecar } }
-    val projectConvIds = remember(nonSidecarProjects) {
-        nonSidecarProjects.flatMapTo(HashSet()) { it.conversations }
-    }
+    fun convsOf(p: com.local.agremote.Project) = active.filter { it.id in p.conversations || (it.projectId.isNotBlank() && it.projectId == p.id) }
+    // 同电脑端：普通项目都显示；自动化项目只在里面有对话时显示
+    val shownProjects = remember(projects, active) { projects.filter { !it.sidecar || convsOf(it).isNotEmpty() } }
+    val projectConvIds = remember(shownProjects, active) { shownProjects.flatMapTo(HashSet()) { p -> convsOf(p).map { it.id } } }
+    var projectsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshProjects() }
     val filteredSorted = remember(active, convSort, convFilterUnread) {
         val f = if (convFilterUnread) active.filter { it.unread } else active
         if (convSort == "last_user_prompt") {
@@ -210,12 +213,13 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                     Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        tr("项目列表"),
-                        Modifier.weight(1f).clickable { onOpen("projects") },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    // 点标题折叠/展开整个项目列表（同电脑端）
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { projectsOpen = !projectsOpen }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("项目列表"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(if (projectsOpen) Icons.Rounded.ExpandMore else Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
+                            Modifier.padding(start = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Box {
                         val filterActive = convFilterUnread || convSort != "last_updated"
                         IconButton(onClick = { sortMenu = true }, modifier = Modifier.size(32.dp)) {
@@ -253,8 +257,8 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                     }
                 }
             }
-            nonSidecarProjects.forEach { proj ->
-                val projConvs = filteredSorted.filter { it.id in proj.conversations }
+            if (projectsOpen) shownProjects.forEach { proj ->
+                val projConvs = filteredSorted.filter { it.id in proj.conversations || (it.projectId.isNotBlank() && it.projectId == proj.id) }
                 val expanded = expandedProjects[proj.id] == true
                 item(key = "proj_hdr_${proj.id}") {
                     Row(
@@ -268,10 +272,17 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                             null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.width(4.dp))
-                        Icon(
-                            if (expanded) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
-                            null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Box {
+                            Icon(
+                                if (expanded) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
+                                null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // 自动化项目：文件夹右下角带个小时钟（同电脑端）
+                            if (proj.sidecar) Icon(Icons.Rounded.Schedule, null,
+                                Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).size(10.dp)
+                                    .background(MaterialTheme.colorScheme.surface, CircleShape),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(proj.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -464,10 +475,6 @@ private fun ConvItem(
             .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true })
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (isAuto) {
-                Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(6.dp))
-            }
             Column(Modifier.weight(1f)) {
                 Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyLarge,
@@ -478,6 +485,11 @@ private fun ConvItem(
                 }
             }
             Spacer(Modifier.width(8.dp))
+            // 自动化/定时任务开的对话：时钟图标放在右侧时间（圆点）的左边（同电脑端）
+            if (isAuto) {
+                Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+            }
             // 右侧：有未读/运行中/待确认时显示主题强调色圆点，否则显示紧凑相对时间（如 2h、5d、3d）
             if (hasStatusDot) {
                 Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))

@@ -837,6 +837,7 @@ function formatTrajectorySummary(id, s) {
     permissionPreset: a.permissionPreset || '',
     groupId: a.conversationGroupId || a.groupId || '',
     isAutomation: Boolean(m.sourceMetadata?.sidecar?.sidecarId),
+    projectId: m.projectId || '', // 所属项目（自动化开的对话归在自动化项目下）
     parentId,
     isSubagent,
   };

@@ -29,6 +29,7 @@ data class Conversation(
     val lastPrompt: String = "",
     val groupId: String = "",
     val isAutomation: Boolean = false,
+    val projectId: String = "",
 )
 
 /** 要随消息发给 agent 的附件（照片、文件）。 */
@@ -1098,6 +1099,7 @@ class Api(private val prefs: Prefs) {
         lastPrompt = o.optString("lastPrompt"),
         groupId = o.optString("groupId"),
         isAutomation = o.optBoolean("isAutomation"),
+        projectId = o.optString("projectId"),
     )
 
     internal fun parseSync(o: JSONObject): SyncState {
