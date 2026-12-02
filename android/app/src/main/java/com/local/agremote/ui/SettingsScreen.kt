@@ -290,6 +290,11 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                             }
                         }
                     }
+                    // 先说明这一页是干什么的
+                    item {
+                        Text(tr("开启后，agent 在你电脑上运行的终端命令会放在隔离环境里执行：只能访问工作目录，碰不到电脑上的其他文件和系统设置，可以防止误删文件或改坏系统。"), Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     item { SectionLabel(tr("沙盒模式")) }
                     item {
                         val disabledColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
@@ -298,12 +303,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                             true to tr("已开启"),
                             false to tr("已关闭"),
                         )
+                        val sbDesc = mapOf<Boolean?, String>(null to tr("使用电脑端 Antigravity 的全局设置"), true to tr("命令都在沙盒里运行"), false to tr("命令直接在电脑上运行，不做隔离"))
                         CardGroup {
                             sbOptions.forEachIndexed { idx, (opt, label) ->
                                 if (idx > 0) CardDivider(indent = false)
                                 val selected = if (sandboxAvailable) sandboxMode == opt else opt == false
                                 ListRow(
                                     title = label,
+                                    desc = sbDesc[opt],
                                     end = RowEnd.Checked(selected),
                                     titleColor = if (sandboxAvailable) MaterialTheme.colorScheme.onSurface else disabledColor,
                                     onClick = if (sandboxAvailable) ({ vm.setSandboxMode(opt) }) else null,
@@ -313,6 +320,10 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                     }
                     item { SectionLabel(tr("终端命令自动执行")) }
                     item {
+                        Text(tr("agent 要运行终端命令时怎么处理"), Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    item {
                         val disabledColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         val execOptions = listOf(
                             Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", tr("需要确认"), false),
@@ -320,13 +331,19 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                             Triple("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", tr("自动"), false),
                             Triple("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", tr("始终执行"), false),
                         )
+                        val execDesc = mapOf(
+                            "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" to tr("每条命令都要你批准后才运行"),
+                            "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" to tr("不用批准，自动放进沙盒里运行"),
+                            "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" to tr("由 agent 判断：安全的直接运行，有风险的等你批准"),
+                            "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" to tr("不用批准，直接在电脑上运行"),
+                        )
                         CardGroup {
                             execOptions.forEachIndexed { idx, (policy, label, needsSandbox) ->
                                 if (idx > 0) CardDivider(indent = false)
                                 val enabled = !needsSandbox || sandboxAvailable
                                 ListRow(
                                     title = label,
-                                    desc = if (!enabled) tr("当前电脑环境不支持终端沙盒") else null,
+                                    desc = if (!enabled) tr("当前电脑环境不支持终端沙盒") else execDesc[policy],
                                     end = RowEnd.Checked(autoExecPolicy == policy),
                                     titleColor = if (enabled) MaterialTheme.colorScheme.onSurface else disabledColor,
                                     onClick = if (enabled) ({ vm.setAutoExecPolicy(policy) }) else null,
