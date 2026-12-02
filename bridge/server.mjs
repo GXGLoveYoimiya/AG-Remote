@@ -159,7 +159,7 @@ async function handleAdmin(req, res, path) {
     // 安装程序会停掉本服务、覆盖文件、再启动服务并打开配对页；单独开一个窗口跑，不跟着本进程退出
     log(`电脑端更新到 ${r.version}：${ps1}`);
     setTimeout(() => spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-InstallDir', ROOT],
-      { detached: true, stdio: 'ignore', cwd: dirname(ps1) }).unref(), 300);
+      { detached: true, stdio: 'ignore', cwd: dirname(ps1), windowsHide: true } // 后台静默安装，不弹命令行窗口).unref(), 300);
     return;
   }
   if (path === '/admin/api/state' && req.method === 'GET') {
