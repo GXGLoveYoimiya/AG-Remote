@@ -701,6 +701,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.pinnedSort = mode; _pinnedSort.value = mode
     }
     private fun setPinnedOrder(ids: List<String>) { prefs.pinnedOrder = ids; _pinnedOrder.value = ids }
+    /** 拖动置顶对话换位置（steps 为正往下、为负往上）；拖动后自动切到“自定义顺序”（同电脑端） */
+    fun movePinnedBy(id: String, steps: Int, shownIds: List<String>) {
+        val l = shownIds.toMutableList(); val i = l.indexOf(id)
+        if (i < 0 || steps == 0) return
+        l.removeAt(i); l.add((i + steps).coerceIn(0, l.size), id)
+        setPinnedOrder(l)
+        if (_pinnedSort.value != "custom") { prefs.pinnedSort = "custom"; _pinnedSort.value = "custom" }
+    }
+
     /** 自定义顺序下把某个置顶对话上移/下移一位（shownIds = 当前显示的顺序） */
     fun movePinned(id: String, up: Boolean, shownIds: List<String>) {
         val l = shownIds.toMutableList(); val i = l.indexOf(id); val j = if (up) i - 1 else i + 1

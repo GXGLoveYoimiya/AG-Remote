@@ -1,5 +1,10 @@
 package com.local.agremote.ui
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.MoreVert
@@ -243,6 +248,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                         // 自定义顺序：长按菜单里可以上移/下移（同电脑端右键菜单的 Move Up / Move Down）
                         onMoveUp = if (pinnedSort == "custom" && i > 0) ({ vm.movePinned(c.id, true, ids) }) else null,
                         onMoveDown = if (pinnedSort == "custom" && i < ids.size - 1) ({ vm.movePinned(c.id, false, ids) }) else null,
+                        onDragReorder = { steps -> vm.movePinnedBy(c.id, steps, ids) },
                     ) { vm.openChat(c.id); onClose() }
                 }
             }
@@ -296,9 +302,15 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                 val projConvs = filteredSorted.filter { it.id in proj.conversations || (it.projectId.isNotBlank() && it.projectId == proj.id) }
                 val expanded = expandedProjects[proj.id] == true
                 item(key = "proj_hdr_${proj.id}") {
+                    var projMenu by remember { mutableStateOf(false) }
+                    val haptic = LocalHapticFeedback.current
+                    Box {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .clickable { expandedProjects[proj.id] = !expanded }
+                            .combinedClickable(onClick = { expandedProjects[proj.id] = !expanded }, onLongClick = {
+                                // 长按：重命名、删除、在项目中新建对话（自动化项目由自动化管理，不在这里改）
+                                if (!proj.sidecar) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); projMenu = true }
+                            })
                             .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -332,6 +344,8 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                             Icon(Icons.Rounded.Add, tr("在项目中新建对话"), Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                    }
+                    ProjectMenus(vm, proj, projMenu, onDismiss = { projMenu = false }, onNewChat = { vm.newChatInProject(proj.id); onClose() })
                     }
                 }
                 if (expanded) {
@@ -509,17 +523,41 @@ private fun ConvItem(
     indent: androidx.compose.ui.unit.Dp = 0.dp,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
+    onDragReorder: ((Int) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val running = isRunning(c.status)
     val hasStatusDot = c.waiting || running || c.unread
+    // 可拖动排序时：长按先弹菜单；手指不松开继续拖，菜单收起、这一行跟着手指走，松手按移动的行数换位置
+    var dragY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var rowH by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val startDragPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
+    val press = if (onDragReorder == null)
+        Modifier.combinedClickable(onClick = onClick, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true })
+    else Modifier.clickable(onClick = onClick).pointerInput(c.id) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true; dragY = 0f; dragging = false },
+            onDrag = { change, amount ->
+                change.consume()
+                dragY += amount.y
+                if (!dragging && kotlin.math.abs(dragY) > startDragPx) { dragging = true; menu = false }
+            },
+            onDragEnd = {
+                if (dragging) { val steps = kotlin.math.round(dragY / rowH).toInt(); if (steps != 0) onDragReorder(steps) }
+                dragging = false; dragY = 0f
+            },
+            onDragCancel = { dragging = false; dragY = 0f },
+        )
+    }
 
-    Box {
+    Box(Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragY else 0f; shadowElevation = if (dragging) 8f else 0f }
+        .onSizeChanged { rowH = it.height.coerceAtLeast(1) }) {
         Row(Modifier.fillMaxWidth().padding(start = indent).clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true })
+            .background(if (selected || dragging) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent)
+            .then(press)
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis,

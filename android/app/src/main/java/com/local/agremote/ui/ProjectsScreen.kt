@@ -113,8 +113,6 @@ fun ProjectsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenChat: () -> Unit)
 @Composable
 private fun ProjectItem(vm: AppViewModel, p: Project, count: Int, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     Box {
         Row(Modifier.fillMaxWidth()
@@ -133,13 +131,23 @@ private fun ProjectItem(vm: AppViewModel, p: Project, count: Int, onClick: () ->
             }
             if (count > 0) Text("$count", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
-            DropdownMenuItem(text = { Text(tr("重命名")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                onClick = { menu = false; renaming = true })
-            DropdownMenuItem(text = { Text(tr("删除项目"), color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                onClick = { menu = false; deleting = true })
-        }
+        ProjectMenus(vm, p, menu, onDismiss = { menu = false })
+    }
+}
+
+/** 项目的长按菜单：在项目中新建对话、重命名、删除（项目页和侧边栏共用） */
+@Composable
+internal fun ProjectMenus(vm: AppViewModel, p: Project, expanded: Boolean, onDismiss: () -> Unit, onNewChat: (() -> Unit)? = null) {
+    var renaming by remember(p.id) { mutableStateOf(false) }
+    var deleting by remember(p.id) { mutableStateOf(false) }
+    DropdownMenu(expanded, onDismiss, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
+        if (onNewChat != null) DropdownMenuItem(text = { Text(tr("在项目中新建对话")) }, leadingIcon = { Icon(Icons.Rounded.Add, null) },
+            onClick = { onDismiss(); onNewChat() })
+        DropdownMenuItem(text = { Text(tr("重命名")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+            onClick = { onDismiss(); renaming = true })
+        DropdownMenuItem(text = { Text(tr("删除项目"), color = MaterialTheme.colorScheme.error) },
+            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
+            onClick = { onDismiss(); deleting = true })
     }
     if (renaming) ProjectDialog(tr("重命名项目"), p.name, showFolder = false, onDismiss = { renaming = false }) { n, _ ->
         renaming = false; vm.renameProject(p.id, n)
