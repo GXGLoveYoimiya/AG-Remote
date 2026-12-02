@@ -87,22 +87,26 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
     @Volatile private var seqBase = 0
     private var socketCount = 0
 
+    @Volatile private var pending: Any? = null // 正在建立的这次连接（回调可能比 ws = me 先到）
+
     private fun openSocket() {
         if (socketCount++ > 0) seqBase += 100_000
+        val token = Any(); pending = token
+        fun current(w: WebSocket) = ws === w || (pending === token && ws !== w).also { if (it) { val old = ws; ws = w; if (old != null && old !== w) runCatching { old.cancel() } } }
         lateinit var me: WebSocket
         me = api.voiceSocket(_convId.value.orEmpty(), connModel, connVoice, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (ws !== webSocket) return
+                if (!current(webSocket)) return
                 retries = 0
                 if (connSpeed != 1.0) sendSettings(connSpeed)
                 if (recThread?.isAlive != true) startRecorder()
             }
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (ws === webSocket) handle(bytes.toByteArray()) }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (current(webSocket)) handle(bytes.toByteArray()) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (running && ws === webSocket) reconnectOrFinish(null)
+                if (running && current(webSocket)) reconnectOrFinish(null)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (!running || ws !== webSocket) return
+                if (!running || !current(webSocket)) return
                 when (response?.code) {
                     401 -> finish("未配对")
                     503 -> finish("找不到 Antigravity，请确认它正在运行")
@@ -113,7 +117,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         })
         val old = ws
         ws = me
-        runCatching { old?.cancel() } // 同一时间只留一个语音会话（看门狗和断线重连撞在一起时也不会多开）
+        if (old !== me) runCatching { old?.cancel() } // 回调可能已经先把 ws 设成了 me // 同一时间只留一个语音会话（看门狗和断线重连撞在一起时也不会多开）
     }
 
     /** 网络抖一下断开了：悄悄重连（最多 3 次），实在连不上才结束通话 */
@@ -159,18 +163,22 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
 
     fun stop() { if (running) finish(null) }
 
+    /** 没带对话发起时电脑会新建一个；知道它的 ID 后记下来，重连和发附件都用它 */
+    fun adoptConversation(id: String) { if (_convId.value.isNullOrBlank() && id.isNotBlank()) _convId.value = id }
+
     fun setMuted(m: Boolean) { _muted.value = m }
 
     fun setVolume(percent: Int) { volume = (percent / 100f).coerceIn(0f, 1f); track?.setVolume(volume) }
 
     /** 播放速度：服务端按这个速度生成/调整 AI 的语音。 */
-    fun setSpeed(speed: Double) = sendSettings(speed)
+    fun setSpeed(speed: Double) { connSpeed = speed; sendSettings(speed) } // 记下来，断线重连后沿用
 
     fun setSpeaker(on: Boolean) { _speaker.value = on; routeSpeaker(on) }
 
     /** 通话中换模型（Antigravity 用来干活的模型，枚举数字由电脑端给出）。 */
     fun setModel(number: Int) {
         if (number <= 0) return
+        connModel = number.toString() // 记下来，断线重连后沿用
         val inner = ByteArrayOutputStream(); Pb.writeTag(inner, 1, 0); Pb.writeVarint(inner, number.toLong())
         val o = ByteArrayOutputStream(); Pb.writeTag(o, 3, 2); Pb.writeVarint(o, inner.size().toLong()); o.write(inner.toByteArray())
         ws?.send(o.toByteArray().toByteString())
@@ -210,12 +218,19 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         t.play()
         track = t
         playThread = Thread({
-            while (running) {
-                val buf = playQueue.poll(200, TimeUnit.MILLISECONDS)
-                if (buf == null) { _aiLevel.value = 0f; continue }
-                _aiLevel.value = level(buf, buf.size)
-                t.write(buf, 0, buf.size)
-                lastPlayAt = System.currentTimeMillis()
+            try {
+                while (running) {
+                    val buf = playQueue.poll(200, TimeUnit.MILLISECONDS)
+                    if (buf == null) { _aiLevel.value = 0f; continue }
+                    _aiLevel.value = level(buf, buf.size)
+                    if (t.write(buf, 0, buf.size) < 0) break
+                    lastPlayAt = System.currentTimeMillis()
+                }
+            } catch (_: Exception) {
+            } finally {
+                // 播放器只在这个线程里释放：挂断时不会在它写声音的同时被别的线程释放（那样会闪退）
+                runCatching { t.pause(); t.flush(); t.stop() }
+                runCatching { t.release() }
             }
         }, "voice-play").apply { start() }
     }
@@ -278,7 +293,7 @@ class VoiceCall(private val ctx: Context, private val api: Api) {
         runCatching { ws?.close(1000, "bye") }
         ws = null
         playQueue.clear()
-        runCatching { track?.pause(); track?.flush(); track?.stop(); track?.release() }
+        runCatching { track?.pause(); track?.flush() } // 立刻静音；真正释放交给播放线程收尾
         track = null
         _micLevel.value = 0f; _aiLevel.value = 0f
         runCatching {

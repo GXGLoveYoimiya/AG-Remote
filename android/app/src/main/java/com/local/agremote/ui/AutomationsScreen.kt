@@ -161,11 +161,16 @@ private fun AutomationEditor(vm: AppViewModel, a: Automation?, onOpenChat: (Stri
     val initMin = parts.getOrNull(0)?.toIntOrNull() ?: 0
     val initHour = parts.getOrNull(1)?.toIntOrNull() ?: 9
     val initDow = parts.getOrNull(4) ?: "*"
+    // 只有分、时都是纯数字、日月是 * 时才套用预设；像 */5、1-3、MON 这类写法当“自定义”原样保留，不会被改坏
+    val simple = parts.size == 5 && parts[0].toIntOrNull() != null && parts[2] == "*" && parts[3] == "*"
     val initMode = when {
         a == null -> "daily"
-        parts.size == 5 && parts[1] == "*" -> "hourly"
-        parts.size == 5 && parts[1].toIntOrNull() != null && parts[2] == "*" && parts[3] == "*" -> when (initDow) {
-            "*" -> "daily"; "1-5" -> "weekday"; else -> "weekly"
+        simple && parts[1] == "*" && initDow == "*" -> "hourly"
+        simple && parts[1].toIntOrNull() != null -> when {
+            initDow == "*" -> "daily"
+            initDow == "1-5" -> "weekday"
+            initDow.split(',').all { it.toIntOrNull() != null } -> "weekly"
+            else -> "custom"
         }
         else -> "custom"
     }

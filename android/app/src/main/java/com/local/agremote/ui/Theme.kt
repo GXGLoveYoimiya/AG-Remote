@@ -481,7 +481,8 @@ fun ThemeSettingsCard(cfg: ThemeConfig, onChange: (ThemeConfig) -> Unit) {
             val isFreeActive = showPicker || (cfg.colorMode == "custom" && !isPreset)
             CardBox {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ColorModePill(Icons.Rounded.AutoAwesome, tr("系统"), isSys, Modifier.weight(1f)) {
+                // Android 12 以下系统没有动态取色，“系统”这一项选了也没用，就不显示
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ColorModePill(Icons.Rounded.AutoAwesome, tr("系统"), isSys, Modifier.weight(1f)) {
                     showPicker = false; onChange(cfg.copy(colorMode = "system"))
                 }
                 ColorModePill(Icons.Rounded.Palette, if (showPicker) tr("收回调色") else tr("自由调色"), isFreeActive, Modifier.weight(1f)) {

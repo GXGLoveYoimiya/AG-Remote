@@ -132,7 +132,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
     LaunchedEffect(callConv) {
         repeat(10) { // 电脑告诉我们的“这次通话所在的对话”最准，手机当前停着的对话不一定是它
             kotlinx.coroutines.delay(1500)
-            vm.voiceLastConv()?.let { newConv = it; return@LaunchedEffect }
+            vm.voiceLastConv()?.let { newConv = it; call.adoptConversation(it); return@LaunchedEffect }
         }
     }
     val voiceConv = callConv ?: newConv ?: chatNow.id

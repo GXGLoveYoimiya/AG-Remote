@@ -34,7 +34,8 @@ private fun notesFor(notes: String, lang: String): String {
 /** 启动时检查更新：有新版本就弹窗显示更新说明，问要不要更新 */
 @Composable
 fun UpdateDialog(vm: AppViewModel) {
-    LaunchedEffect(Unit) { vm.checkUpdate() }
+    val paired by vm.paired.collectAsState()
+    LaunchedEffect(paired) { if (paired) vm.checkUpdate() } // 首次配对成功后也会查一次
     val u by vm.update.collectAsState()
     val progress by vm.updateProgress.collectAsState()
     val info = u ?: return

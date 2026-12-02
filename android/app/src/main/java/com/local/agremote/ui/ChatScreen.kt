@@ -2193,7 +2193,9 @@ private fun WaitingCard(vm: AppViewModel, hasWorkspace: Boolean, step: Step) {
                 Text(w.reason, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f))
             }
-            if (w.kind == "askQuestion") {
+            if (w.kind == "elicitation") {
+                ElicitationForm(w, busy, onSubmit = { json -> send(true, text = json) }, onDecline = { send(false) })
+            } else if (w.kind == "askQuestion") {
                 AskQuestionForm(step, busy) { answers -> send(true, answers = answers) }
                 OutlinedButton(onClick = { send(false) }, enabled = !busy) { Text(tr("跳过")) }
             } else if (w.kind == "permission" || w.kind == "filePermission") {
@@ -2260,6 +2262,64 @@ private fun scopeLabel(scope: String) = when (scope) {
     else -> scope.removePrefix("PERMISSION_SCOPE_").lowercase()
 }
 
+/** MCP 工具请求你填写内容：按它给的字段（JSON Schema）生成表单；要求打开网址的，给一个打开按钮 */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ElicitationForm(w: com.local.agremote.Waiting, busy: Boolean, onSubmit: (String) -> Unit, onDecline: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (w.elicitMessage.isNotBlank()) Text(w.elicitMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+    val schema = remember(w.elicitSchema) { runCatching { JSONObject(w.elicitSchema) }.getOrNull() }
+    val props = schema?.optJSONObject("properties")
+    val required = remember(schema) { schema?.optJSONArray("required")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet() }
+    val keys = remember(props) { props?.keys()?.asSequence()?.toList() ?: emptyList() }
+    val values = remember(w.elicitSchema) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    if (w.elicitUrl.isNotBlank()) {
+        OutlinedButton(onClick = { openWebLink(ctx, w.elicitUrl) }, enabled = !busy) { Text(tr("打开网页")) }
+    }
+    keys.forEach { k ->
+        val p = props!!.optJSONObject(k) ?: JSONObject()
+        val title = p.optString("title").ifBlank { k } + if (k in required) " *" else ""
+        val enumArr = p.optJSONArray("enum")
+        when {
+            enumArr != null -> {
+                Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (0 until enumArr.length()).map { enumArr.optString(it) }.forEach { opt ->
+                        androidx.compose.material3.FilterChip(selected = values[k] == opt, onClick = { values[k] = opt }, label = { Text(opt) })
+                    }
+                }
+            }
+            p.optString("type") == "boolean" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onTertiaryContainer)
+                androidx.compose.material3.Switch(checked = values[k] == "true", onCheckedChange = { values[k] = it.toString() })
+            }
+            else -> OutlinedTextField(values[k] ?: "", { values[k] = it }, Modifier.fillMaxWidth(), label = { Text(title) },
+                supportingText = p.optString("description").takeIf { it.isNotBlank() }?.let { d -> { Text(d) } },
+                keyboardOptions = if (p.optString("type") in setOf("number", "integer"))
+                    androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                else androidx.compose.foundation.text.KeyboardOptions.Default)
+        }
+    }
+    val ready = required.all { !values[it].isNullOrBlank() }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onDecline, enabled = !busy) { Text(tr("拒绝")) }
+        Button(onClick = {
+            val o = JSONObject()
+            keys.forEach { k ->
+                val v = values[k] ?: return@forEach
+                if (v.isBlank()) return@forEach
+                when (props?.optJSONObject(k)?.optString("type")) {
+                    "integer" -> o.put(k, v.toLongOrNull() ?: v)
+                    "number" -> o.put(k, v.toDoubleOrNull() ?: v)
+                    "boolean" -> o.put(k, v == "true")
+                    else -> o.put(k, v)
+                }
+            }
+            onSubmit(o.toString())
+        }, enabled = !busy && ready) { Text(tr("提交")) }
+    }
+}
+
 private fun waitingTitle(kind: String, action: String, step: Step) = when (kind) {
     "runCommand" -> I18n.t("agent 想运行命令")
     "permission" -> when (action) {
@@ -2270,6 +2330,7 @@ private fun waitingTitle(kind: String, action: String, step: Step) = when (kind)
     }
     "filePermission" -> I18n.t("agent 想访问文件")
     "askQuestion" -> I18n.t("agent 有问题问你")
+    "elicitation" -> I18n.t("工具需要你填写信息")
     "openBrowserUrl" -> I18n.t("agent 想打开网页")
     else -> I18n.t("等待你确认") + "：${step.title}"
 }

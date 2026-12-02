@@ -111,7 +111,7 @@ class WatchService : Service() {
             if (!primed || before == null) continue
             val wasRunning = before.status == "running" || before.status == "busy"
             when {
-                c.waiting && !before.waiting -> notifyConv(c, "需要你确认，点开处理", important = true)
+                c.waiting && !before.waiting -> notifyConv(c, com.local.agremote.ui.I18n.t("需要你确认，点开处理"), important = true)
                 wasRunning && c.status == "idle" -> notifyConv(c, lastReply(c), important = false)
             }
         }
@@ -122,7 +122,7 @@ class WatchService : Service() {
         api.conversation(c.id, (c.steps - 4).coerceAtLeast(0)).steps
             .lastOrNull { (it.kind == "assistant" || it.kind == "error") && it.text.isNotBlank() }?.text
             ?.replace(Regex("[#*`>_]+"), "")?.trim()?.take(300)
-    }.getOrNull() ?: "点开查看结果"
+    }.getOrNull() ?: com.local.agremote.ui.I18n.t("点开查看结果")
 
     private fun notifyConv(c: Conversation, text: String, important: Boolean) {
         if (AppState.foreground) return // App 在前台就不打扰
@@ -154,10 +154,10 @@ class WatchService : Service() {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CH_WAITING, "需要你确认", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "agent 停下来等你批准时提醒" })
-            nm.createNotificationChannel(NotificationChannel(CH_DONE, "新消息回复", NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = "对话有新回复时提醒" })
+            nm.createNotificationChannel(NotificationChannel(CH_DONE, com.local.agremote.ui.I18n.t("新消息回复"), NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = com.local.agremote.ui.I18n.t("对话有新回复时提醒") })
             nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "后台连接", NotificationManager.IMPORTANCE_MIN)
-                .apply { description = "保持和电脑的连接（可以在系统设置里把这条通知隐藏）"; setShowBadge(false) })
+                .apply { description = com.local.agremote.ui.I18n.t("保持和电脑的连接（可以在系统设置里把这条通知隐藏）"); setShowBadge(false) })
         }
 
         fun openApp(ctx: Context, convId: String?, req: Int): PendingIntent {

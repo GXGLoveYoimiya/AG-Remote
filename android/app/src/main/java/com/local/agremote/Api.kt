@@ -235,6 +235,11 @@ data class Waiting(
     val command: String,
     val path: String,
     val questions: List<Question>,
+    /** MCP 工具要你填写内容（elicitation）：说明、要填的字段（JSON Schema）、或要你打开的网址 */
+    val elicitMessage: String = "",
+    val elicitSchema: String = "",
+    val elicitUrl: String = "",
+    val elicitServer: String = "",
 )
 
 data class Question(val question: String, val multi: Boolean, val options: List<Pair<String, String>>)
@@ -512,7 +517,7 @@ class Api(private val prefs: Prefs) {
         val voiceChats = (0 until vc.length()).map { k ->
             val x = vc.getJSONObject(k); val ls = x.optJSONArray("lines") ?: JSONArray()
             VoiceChatRec(x.optString("startedAt"), x.optString("stoppedAt"),
-                (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time")) } })
+                (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time"), if (l.has("late")) l.optBoolean("late") else null) } })
         }
         return ConvDetail(c, (0 until a.length()).map { parseStep(a.getJSONObject(it)) }, o.optString("model"), queued, voiceChats,
             parseBgTasks(o.optJSONArray("bgTasks")))
@@ -633,8 +638,8 @@ class Api(private val prefs: Prefs) {
     suspend fun cancel(id: String, killBackgroundTasks: Boolean = false) {
         post("/api/conversations/$id/cancel" + if (killBackgroundTasks) "?kill=1" else "", JSONObject())
     }
-    suspend fun sendQueued(id: String, messageId: String, text: String) {
-        post("/api/conversations/$id/sendQueued", JSONObject().put("messageId", messageId).put("text", text))
+    suspend fun sendQueued(id: String, messageId: String, text: String, model: String = "") {
+        post("/api/conversations/$id/sendQueued", JSONObject().put("messageId", messageId).put("text", text).put("model", model))
     }
     suspend fun deleteQueued(id: String, messageId: String) {
         post("/api/conversations/$id/deleteQueued", JSONObject().put("messageId", messageId))
@@ -1064,6 +1069,10 @@ class Api(private val prefs: Prefs) {
                 scopes = (0 until sc.length()).mapNotNull { sc.optString(it).takeIf { s -> s.isNotBlank() } },
                 command = o.optString("text"),
                 path = spec.optString("absolutePathUri"),
+                elicitMessage = spec.optString("message"),
+                elicitSchema = spec.optString("requestedSchemaJson"),
+                elicitUrl = spec.optString("url"),
+                elicitServer = spec.optString("serverName"),
                 questions = (0 until qs.length()).map { k ->
                     val q = qs.getJSONObject(k)
                     val opts = q.optJSONArray("options") ?: JSONArray()

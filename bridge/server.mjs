@@ -1177,6 +1177,14 @@ function automationConfig(b) {
 async function saveAutomation(b) {
   if (!String(b.schedule || '').trim() || !String(b.prompt || '').trim()) throw Object.assign(new Error('时间和内容都要填'), { status: 400 });
   if (b.id) {
+    // 手机端没有“描述/模型”这两项：沿用原来的，不要保存一次就清掉
+    try {
+      const old = ((await rpc('GetSidecars', {})).sidecars || []).find(x => x.sidecarId === b.id)?.config;
+      if (old) {
+        if (!b.description) b.description = old.description || '';
+        if (!b.model) b.model = ((old.args || []).find(a => /^--model=/.test(a)) || '').slice(8);
+      }
+    } catch {}
     await rpc('ManageSidecar', { sidecarId: b.id, action: 'SIDECAR_ACTION_UPDATE', config: automationConfig(b) });
     return b.id;
   }
@@ -2981,7 +2989,14 @@ async function dl(){
         if (action === 'sendQueued') {
           const mid = String(b.messageId || '');
           const text = String(b.text || '');
-          const qKey = `${id}\0${text.trim()}`;
+          // 排队时记下的附件按原文找；带 @ 提及的消息，电脑记录里文字前面会多出 “@名字 ”，去掉再找
+          let qKey = `${id}\0${text.trim()}`;
+          if (!queuedExtrasByConv.has(qKey)) {
+            const bare = text.replace(/^(\s*@\S+\s+)+/, '').trim();
+            const k2 = `${id}\0${bare}`;
+            if (queuedExtrasByConv.has(k2)) qKey = k2;
+            else for (const k of queuedExtrasByConv.keys()) if (k.startsWith(`${id}\0`) && k.length > id.length + 1 && text.trim().endsWith(k.slice(id.length + 1))) { qKey = k; break; }
+          }
           const extra = queuedExtrasByConv.get(qKey);
           if (extra) queuedExtrasByConv.delete(qKey);
           if (mid) {

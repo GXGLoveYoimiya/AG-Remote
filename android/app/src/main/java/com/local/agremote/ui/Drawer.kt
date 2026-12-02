@@ -175,16 +175,16 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                         androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.2.dp)
                     }
                 }
-            } else if (active.isEmpty()) {
-                item {
-                    Text(tr("还没有对话"), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else if (listHasMore) {
+            } else if (listHasMore) { // 先看还有没有下一页：这一页可能全是归档的，显示出来的为 0 也要继续加载
                 item(key = "drawer_more") {
-                    androidx.compose.runtime.LaunchedEffect(active.size) { vm.loadMoreConversations() }
+                    androidx.compose.runtime.LaunchedEffect(list.size) { vm.loadMoreConversations() }
                     Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                         androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.2.dp)
                     }
+                }
+            } else if (active.isEmpty()) {
+                item {
+                    Text(tr("还没有对话"), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

@@ -575,9 +575,16 @@ private fun OverviewDetailContent(
                 }
 
                 is OverviewDetail.TaskLog -> {
-                    val task = detail.item
+                    // 用概览里最新的任务状态（进来时的快照会一直是“运行中”）
+                    val task = ov.backgroundTasks.firstOrNull { it.id == detail.item.id } ?: detail.item
+                    val running by androidx.compose.runtime.rememberUpdatedState(task.running)
                     val logText by produceState<String?>(null, task.id) {
-                        value = vm.loadTaskLog(chatId, task.id)
+                        while (true) { // 运行中每 2 秒刷新一次日志，结束后再取最后一次就停
+                            value = vm.loadTaskLog(chatId, task.id)
+                            if (!running) break
+                            kotlinx.coroutines.delay(2000)
+                            if (!running) { value = vm.loadTaskLog(chatId, task.id); break }
+                        }
                     }
                     Column(Modifier.weight(1f).noSheetOverscroll().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {

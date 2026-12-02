@@ -108,6 +108,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 每次启动查一次（App 进程活着时回到前台不重复查） */
     fun checkUpdate(manual: Boolean = false) {
         if (!manual && updateChecked) return
+        if (!manual && !_paired.value) return // 还没配对查不了，配对后再查
         updateChecked = true
         if (manual) _toast.tryEmit("正在检查更新…")
         viewModelScope.launch {
@@ -156,6 +157,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _pendingDraft = MutableStateFlow<String?>(null)
     val pendingDraft = _pendingDraft.asStateFlow()
     fun insertDraft(text: String) { _pendingDraft.value = text }
+
+    /** 点通知打开对话时，界面要从设置等二级页面回到对话页 */
+    private val _goChat = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val goChat = _goChat.asSharedFlow()
+    fun openChatFromNotification(id: String) { openChat(id); _goChat.tryEmit(Unit) }
     fun clearPendingDraft() { _pendingDraft.value = null }
 
     /** 每个对话的输入框草稿：常驻 ViewModel 并同步保存到电脑端，切页面/切对话/重开 App 都不丢失。 */
@@ -530,13 +536,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _market = MutableStateFlow<Market?>(null)
     val market = _market.asStateFlow()
     private var marketAll: Market? = null
+    /** 不受搜索影响的全部插件（“已安装”页用它） */
+    private val _marketAll = MutableStateFlow<Market?>(null)
+    val marketFull = _marketAll.asStateFlow()
     private var searchJob: Job? = null
     fun loadMarket(q: String = "") {
         searchJob?.cancel()
+        if (q.isBlank()) marketAll?.let { _market.value = it } // 清空搜索：先立刻恢复完整列表
         searchJob = viewModelScope.launch {
             if (q.isNotBlank()) delay(350) // 输入时稍等再搜
             runCatching { api.market(q) }
-                .onSuccess { m -> if (q.isBlank()) marketAll = m; _market.value = if (q.isBlank()) m else m.copy(featured = emptyList(), groups = emptyList()) }
+                .onSuccess { m -> if (q.isBlank()) { marketAll = m; _marketAll.value = m }; _market.value = if (q.isBlank()) m else m.copy(featured = emptyList(), groups = emptyList()) }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException || it.message?.contains("cancel", true) == true) return@launch // 被新的搜索取消，不是出错
                     _toast.tryEmit("读取插件市场失败：" + err(it)); if (_market.value == null) _market.value = Market(emptyList(), emptyList(), emptyList(), emptySet()) }
@@ -827,6 +837,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var stopMode = "keep" // keep / send / cancel
     @Volatile private var sttSid: String? = null
     private var recJob: Job? = null
+    @Volatile private var recGen = 0 // 第几次录音：旧的那次收尾时不碰新这次的状态
 
     // ---------- 配对 ----------
     private val _hosts = MutableStateFlow(prefs.savedHosts)
@@ -853,6 +864,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _overview.value = OverviewData()
             _drafts.value = emptyMap()
             _pcBrowserTabs.value = BrowserTabsData()
+            // 这些也都是上一台电脑的：头像、权限、Orchestrator 设置、新对话要进的项目、电脑上的模型、插件/自动化/扩展/连接器
+            _avatar.value = null; _preset.value = ""; _orchestratorModel.value = ""; _orchestratorExecutorModel.value = ""
+            newChatProject = ""; pcModel = ""
+            _automations.value = null; _plugins.value = null; _market.value = null; marketAll = null; _marketAll.value = null
+            _customizations.value = null; _connectors.value = null
             start()
         }
     }
@@ -954,8 +970,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         var backoff = 1000L
         while (currentCoroutineContext().isActive) {
             try {
-                api.streamClient.newCall(api.eventsRequest()).execute().use { resp ->
-                    if (resp.code == 401) { withContext(Dispatchers.Main) { unpair() }; return }
+                val call = api.streamClient.newCall(api.eventsRequest())
+                // 换电脑/退到后台取消时立刻断开这条连接（不然它还挂着，收尾时会把新电脑的状态改坏）
+                val h = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+                try { call.execute().use { resp ->
+                    if (resp.code == 401) { if (currentCoroutineContext().isActive) withContext(Dispatchers.Main) { unpair() }; return }
                     if (!resp.isSuccessful) throw ApiException(resp.code, "HTTP ${resp.code}")
                     backoff = 1000L
                     val src = resp.body.source()
@@ -1013,9 +1032,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
+                } finally { h?.dispose() }
             } catch (e: Exception) {
                 if (!currentCoroutineContext().isActive) return
             }
+            if (!currentCoroutineContext().isActive) return // 已经换了电脑：不碰新电脑的连接状态
             _link.value = Link.Offline
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(15000L)
@@ -1581,13 +1602,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         userPicked = true
                         reloadChat(newId, full = true)
                     }
-                    .onFailure { _toast.tryEmit("新建失败：" + err(it)); _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs }
+                    .onFailure { _toast.tryEmit("新建失败：" + err(it)); _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs
+                        if (text.isNotBlank()) insertDraft(text) } // 打的字放回输入框，不丢
             } else {
                 runCatching { api.send(id, fullText, model, files, ms) }
                     .onSuccess { reloadChat(id, full = false) }
                     .onFailure {
                         _toast.tryEmit("发送失败：" + err(it))
-                        if (_chat.value.id == id) { _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs }
+                        if (_chat.value.id == id) { _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs
+                            if (text.isNotBlank()) insertDraft(text) } // 打的字放回输入框，不丢
                     }
             }
         }
@@ -1602,10 +1625,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _sttStable.value = ""
         _levels.value = emptyList()
         stopMode = "keep"
+        val gen = ++recGen
+        fun mine() = recGen == gen
         recJob = viewModelScope.launch(Dispatchers.IO) {
             val sid = runCatching { api.sttStart() }.getOrElse {
-                _toast.tryEmit("语音识别启动失败：" + err(it)); _recording.value = false; return@launch
+                _toast.tryEmit("语音识别启动失败：" + err(it)); if (mine()) _recording.value = false; return@launch
             }
+            if (!mine()) { runCatching { api.sttEnd(sid, -1) }; return@launch } // 还没开始就被新的一次顶掉了
             sttSid = sid
             val rate = 16000
             val min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO,
@@ -1616,7 +1642,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrElse {
                 // 没麦克风权限或被占用时构造会抛异常，不能让它把 App 弄崩
                 _toast.tryEmit("无法打开麦克风：" + err(it)); runCatching { api.sttEnd(sid, -1) }
-                sttSid = null; _recording.value = false; return@launch
+                if (mine()) { sttSid = null; _recording.value = false }; return@launch
             }
             val frame = ByteArray(rate / 10)      // 50ms，用来算声纹
             val batch = java.io.ByteArrayOutputStream()
@@ -1624,7 +1650,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 rec.startRecording()
                 val t0 = System.currentTimeMillis()
-                while (_recording.value && System.currentTimeMillis() - t0 < 120_000) {
+                while (_recording.value && mine() && System.currentTimeMillis() - t0 < 120_000) {
                     val n = rec.read(frame, 0, frame.size)
                     if (n <= 0) break
                     _levels.value = (_levels.value + level(frame, n)).takeLast(48)
@@ -1644,17 +1670,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { rec.stop() }
                 rec.release()
             }
-            _recording.value = false
+            val mode = stopMode // 这次是怎么停的（先记下，新的一次会重置它）
+            if (mine()) _recording.value = false
             val partial = _sttText.value
-            val finalizing = stopMode != "cancel"
-            if (finalizing) _sttFinalizing.value = true
+            val finalizing = mode != "cancel"
+            if (finalizing && mine()) _sttFinalizing.value = true
             val text = runCatching { api.sttEnd(sid, seq - 1) }.getOrElse { partial }.ifBlank { partial }
-            sttSid = null
-            _sttFinalizing.value = false
-            _sttText.value = ""
-            _sttStable.value = ""
-            _levels.value = emptyList()
-            if (stopMode != "cancel" && text.isNotBlank()) _sttResult.tryEmit(text to (stopMode == "send"))
+            if (mine()) {
+                sttSid = null
+                _sttFinalizing.value = false
+                _sttText.value = ""
+                _sttStable.value = ""
+                _levels.value = emptyList()
+            }
+            if (mode != "cancel" && text.isNotBlank()) _sttResult.tryEmit(text to (mode == "send"))
         }
     }
 
@@ -1699,7 +1728,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             try {
-                val res = runCatching { kotlinx.coroutines.withTimeout(10_000L) { api.sendQueued(id, m.id, m.text) } }
+                val res = runCatching { kotlinx.coroutines.withTimeout(10_000L) { api.sendQueued(id, m.id, m.text, _selected.value) } }
                 res.onSuccess {
                     reloadChat(id, full = false)
                 }.onFailure {

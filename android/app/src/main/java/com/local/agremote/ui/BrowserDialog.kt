@@ -348,8 +348,8 @@ fun BrowserDialog(
             delay(650)
         }
     }
-    LaunchedEffect(viewMode, chatId) {
-        if (viewMode != "live") return@LaunchedEffect
+    LaunchedEffect(visible, viewMode, chatId) {
+        if (!visible || viewMode != "live") return@LaunchedEffect // 浏览器关着就不再每 2.5 秒问电脑
         while (true) {
             if (chatId.isNotBlank()) activity = vm.loadBrowserActivity(chatId)
             delay(2500)
@@ -547,7 +547,7 @@ fun BrowserDialog(
 
     // “同步电脑标签页”：把电脑上 Antigravity 打开的网页复制一份到手机（之后各管各的，不再自动同步）
     var importPcTabs by remember { mutableStateOf(false) }
-    LaunchedEffect(pcData, importPcTabs) {
+    LaunchedEffect(pcData, importPcTabs, pcLoading) { // 加载完（pcLoading 变回 false）也要再跑一次，不然点了同步没反应
         if (!importPcTabs || pcLoading) return@LaunchedEffect
         importPcTabs = false
         val have = localTabs.map { normalizeUrl(it.url, vm.prefs.host) }.toSet()

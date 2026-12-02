@@ -84,7 +84,7 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
     val connectors by vm.connectors.collectAsState()
     val customizations by vm.customizations.collectAsState()
     val rules = remember(customizations) {
-        (customizations ?: emptyList()).filter { it.type == "RULE" }
+        (customizations ?: emptyList()).filter { it.type.equals("rule", ignoreCase = true) } // 电脑端给的是小写 rule
     }
     var page by remember { mutableStateOf("main") }
     var skillsTr by remember { mutableStateOf(false) }

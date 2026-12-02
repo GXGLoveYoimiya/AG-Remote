@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
 
     /** 点通知打开对应的对话。 */
     private fun handleIntent(i: Intent?) {
-        i?.getStringExtra(WatchService.EXTRA_CONV)?.let { vm.openChat(it) }
+        i?.getStringExtra(WatchService.EXTRA_CONV)?.let { vm.openChatFromNotification(it) }
         i?.removeExtra(WatchService.EXTRA_CONV)
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
@@ -105,6 +105,7 @@ private fun Root(vm: AppViewModel) {
     }
     // 当前页面：chat / settings / automations / customizations
     var screen by rememberSaveable { mutableStateOf("chat") }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.goChat.collect { screen = "chat" } } // 点通知：回到对话页
     var showPalette by rememberSaveable { mutableStateOf(false) }
     var showOverview by rememberSaveable { mutableStateOf(false) }
     var usageSheet by remember { mutableStateOf(false) }

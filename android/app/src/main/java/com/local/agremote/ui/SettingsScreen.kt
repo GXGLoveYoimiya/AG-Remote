@@ -243,6 +243,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                 }
 
                 "archived" -> {
+                    item { LaunchedEffect(Unit) { vm.loadAllConversations() } } // 侧边栏只加载了前几十个，归档的可能在后面
                     if (archived.isEmpty()) item { Text(tr("没有归档的对话"), Modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     else item {
                         CardGroup {

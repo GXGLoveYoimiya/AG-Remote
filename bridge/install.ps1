@@ -65,6 +65,11 @@ function Stop-Installed($dir) {
     Get-CimInstance Win32_Process -Filter "Name='cmd.exe' OR Name='node.exe' OR Name='wincap.exe'" -ErrorAction SilentlyContinue |
         Where-Object { ($_.CommandLine -and $_.CommandLine -like "*$d*") -or ($_.ExecutablePath -and $_.ExecutablePath -like "$d\*") } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    # Also stop an AG Remote server started some other way (e.g. a node.exe from PATH) that still holds the port
+    Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)" -ErrorAction SilentlyContinue
+        if ($p -and $p.Name -eq 'node.exe' -and $p.CommandLine -like '*server.mjs*') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
 }
 $Files = 'server.mjs', 'pair-ui.html', 'run-forever.cmd', 'start-service.vbs', 'open-pair.vbs', 'wincap.cs', 'build-wincap.cmd',
          'wincap.exe', 'app.ico', 'app-icon.svg', 'AGRemote.apk', 'uninstall.cmd', 'uninstall.ps1', 'README.txt', 'node-LICENSE.txt'

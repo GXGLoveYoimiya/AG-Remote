@@ -394,7 +394,7 @@ private fun InstalledTab(
     onOpenMcp: (String) -> Unit = {},
     onOpen: (MarketItem) -> Unit,
 ) {
-    val m by vm.market.collectAsState()
+    val m by vm.marketFull.collectAsState() // 全部插件（不受市场页搜索影响）
     val items by vm.customizations.collectAsState()
     val skills by vm.skills.collectAsState()
     val mcp by vm.mcp.collectAsState()
