@@ -940,22 +940,25 @@ class Api(private val prefs: Prefs) {
         o.optString("version").takeIf { it.isNotBlank() && o.optBoolean("hasApk") }?.let { it to o.optString("notes") }
     }.getOrNull()
 
-    /** 下载最新安装包（电脑代下），onProgress 给出 0..1 */
-    suspend fun updateApk(onProgress: (Float) -> Unit): ByteArray = withContext(Dispatchers.IO) {
+    /** 下载最新安装包（电脑代下）到 dest，边下边写文件（不整个放进内存），onProgress 给出 0..1 */
+    suspend fun updateApk(dest: java.io.File, onProgress: (Float) -> Unit): java.io.File = withContext(Dispatchers.IO) {
         val c = client.newBuilder().readTimeout(5, java.util.concurrent.TimeUnit.MINUTES).callTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build()
         c.newCall(req("/api/update/apk").build()).execute().use { resp ->
             if (!resp.isSuccessful) throw ApiException(resp.code, "HTTP ${resp.code}")
             val total = resp.body.contentLength()
-            val out = java.io.ByteArrayOutputStream(if (total > 0) total.toInt() else 1 shl 22)
+            dest.parentFile?.mkdirs()
+            var done = 0L
             val buf = ByteArray(64 * 1024)
             resp.body.byteStream().use { ins ->
-                while (true) {
-                    val n = ins.read(buf); if (n < 0) break
-                    out.write(buf, 0, n)
-                    if (total > 0) onProgress(out.size().toFloat() / total)
+                dest.outputStream().use { out ->
+                    while (true) {
+                        val n = ins.read(buf); if (n < 0) break
+                        out.write(buf, 0, n); done += n
+                        if (total > 0) onProgress(done.toFloat() / total)
+                    }
                 }
             }
-            out.toByteArray()
+            dest
         }
     }
 

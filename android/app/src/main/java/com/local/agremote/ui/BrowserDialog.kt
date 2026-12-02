@@ -275,8 +275,8 @@ fun BrowserDialog(
     val scope = rememberCoroutineScope()
 
     // 实时同步电脑当前光标样式（跟随 Windows 主题、自定义光标包以及手型/输入条/缩放等动态形状）
-    LaunchedEffect(viewMode, controlMode) {
-        if (viewMode != "live" || controlMode != "mouse") return@LaunchedEffect
+    LaunchedEffect(visible, viewMode, controlMode) {
+        if (!visible || viewMode != "live" || controlMode != "mouse") return@LaunchedEffect // 浏览器关着就不再每 0.45 秒问一次光标
         while (true) {
             val res = vm.fetchPcCursor(lastCursorId)
             if (res != null) {
@@ -315,6 +315,13 @@ fun BrowserDialog(
     var streamQ by remember { mutableStateOf(vm.prefs.streamQuality) }
     var streamCustomVer by remember { mutableIntStateOf(0) }
     var showCustomStream by remember { mutableStateOf(false) }
+    // 浏览器关掉时，如果左键还处于“按住拖动”状态，松开它（不然电脑那边鼠标一直按着）
+    LaunchedEffect(visible) {
+        if (!visible && leftLocked) {
+            leftLocked = false; leftDragging = false
+            vm.sendBrowserInput("mouseup", captureCrop, cursorNorm.x, cursorNorm.y)
+        }
+    }
     LaunchedEffect(visible, viewMode, captureCrop, livePaused, liveTick, streamQ, streamCustomVer) {
         if (!visible || viewMode != "live") return@LaunchedEffect
         if (!livePaused) {
@@ -416,6 +423,7 @@ fun BrowserDialog(
     var loading by remember { mutableStateOf(false) }
     var pageCommitted by remember { mutableStateOf(false) }
     var webError by remember { mutableStateOf<String?>(null) }
+    var webGen by remember { androidx.compose.runtime.mutableIntStateOf(0) } // 网页进程崩溃后 +1，重建 WebView
     var canBack by remember { mutableStateOf(false) }
     var canForward by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -938,7 +946,7 @@ fun BrowserDialog(
                               val pullDensity = androidx.compose.ui.platform.LocalDensity.current
                               val triggerPx = with(pullDensity) { 68.dp.toPx() }
                               val maxPullPx = with(pullDensity) { 104.dp.toPx() }
-                              androidx.compose.runtime.key(isDark) {
+                              androidx.compose.runtime.key(isDark, webGen) {
                                 AndroidView(
                                     factory = { c ->
                                         WebView(android.view.ContextThemeWrapper(c,
@@ -1079,6 +1087,13 @@ fun BrowserDialog(
                                             }
                                             var lastLangLoadedUrl = ""
                                             webViewClient = object : WebViewClient() {
+                                                override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                                                    // 返回 true = 我们自己处理；否则安卓会把整个 App 一起关掉
+                                                    runCatching { (view?.parent as? android.view.ViewGroup)?.removeView(view); view?.destroy() }
+                                                    if (webViewRef === view) webViewRef = null
+                                                    webGen++
+                                                    return true
+                                                }
                                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                                     val u = request?.url?.toString() ?: return false
                                                     if (u.startsWith("http://") || u.startsWith("https://")) {
@@ -1191,6 +1206,11 @@ fun BrowserDialog(
                                                     view?.settings?.userAgentString?.let { child.settings.userAgentString = it }
                                                     runCatching { android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(child, true) }
                                                     child.webViewClient = object : WebViewClient() {
+                                                        override fun onRenderProcessGone(v: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                                                            runCatching { (v?.parent as? android.view.ViewGroup)?.removeView(v); v?.destroy() }
+                                                            if (popupView === v) popupView = null
+                                                            return true
+                                                        }
                                                         override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
                                                             val u = req?.url?.toString() ?: return false
                                                             if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("about:") ||

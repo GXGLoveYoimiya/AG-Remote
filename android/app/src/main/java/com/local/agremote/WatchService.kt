@@ -59,11 +59,19 @@ class WatchService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (prefs.token.isBlank() || !prefs.notify) { stopSelf(); return START_NOT_STICKY }
+        // 换了连接的电脑：断开旧电脑的连接，按新的地址/令牌重连
+        if (intent?.getBooleanExtra(EXTRA_RESTART, false) == true) {
+            runCatching { current?.cancel() }
+            loop?.cancel(); loop = null
+        }
         if (loop?.isActive != true) loop = scope.launch { run() }
         return START_STICKY
     }
 
+    @Volatile private var current: okhttp3.Call? = null
+
     override fun onDestroy() {
+        runCatching { current?.cancel() } // 正在等电脑推送的连接也要断开，不然线程一直挂着
         scope.cancel()
         super.onDestroy()
     }
@@ -73,7 +81,10 @@ class WatchService : Service() {
         while (scope.isActive) {
             try {
                 check() // 先拿一次当前状态做基准
-                api.streamClient.newCall(api.eventsRequest()).execute().use { resp ->
+                val call = api.streamClient.newCall(api.eventsRequest()).also { current = it }
+                call.execute().use { resp ->
+                    // 配对已失效（电脑上删了这台手机）：不再一直重试，等重新配对后 App 会再启动本服务
+                    if (resp.code == 401) { stopSelf(); return }
                     if (!resp.isSuccessful) throw ApiException(resp.code, "HTTP ${resp.code}")
                     backoff = 2000L
                     val src = resp.body.source()
@@ -162,6 +173,15 @@ class WatchService : Service() {
         }
 
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, WatchService::class.java)) }
+
+        const val EXTRA_RESTART = "restart"
+
+        /** 换了连接的电脑后调用：服务在跑就按新电脑重连，没在跑就启动 */
+        fun restart(ctx: Context) {
+            val p = Prefs(ctx)
+            if (p.token.isBlank() || !p.notify) { stop(ctx); return }
+            runCatching { ctx.startForegroundService(Intent(ctx, WatchService::class.java).putExtra(EXTRA_RESTART, true)) }
+        }
     }
 }
 

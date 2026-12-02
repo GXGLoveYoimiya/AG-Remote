@@ -1590,6 +1590,8 @@ function ensureInputDaemon() {
   if (inputProc && !inputProc.killed && inputProc.exitCode === null) return inputProc;
   if (!existsSync(WINCAP_EXE)) throw new Error('找不到控制组件');
   const p = spawn(WINCAP_EXE, ['daemon'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  p.stderr.resume(); // 报错输出不用，但必须读掉，否则管道塞满后控制组件会卡住
+  p.stdin.on('error', () => {});
   inputBuf = '';
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', chunk => {
@@ -1656,7 +1658,8 @@ function sendAntigravityInput({ action, nx = 0.5, ny = 0.5, delta = 0, text = ''
     const posX = Number(nx) || 0;
     const posY = Number(ny) || 0;
     updateHoldWatchdog(action, posX, posY);
-    const timer = setTimeout(() => reject(new Error('操控超时')), 5000);
+    // 超时：控制进程多半卡住了，结束它（下次操作自动重开），免得后面每次操作的应答都错位
+    const timer = setTimeout(() => { reject(new Error('操控超时')); try { p.kill(); } catch {} }, 5000);
     inputQueue.push({
       resolve: line => {
         clearTimeout(timer);
@@ -2321,6 +2324,7 @@ function ensureWatcher() {
 
 // ---------------- HTTP ----------------
 function send(res, code, obj) {
+  if (res.headersSent) { try { res.destroy(); } catch {} return; }
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(obj));
 }
@@ -2412,7 +2416,8 @@ const server = http.createServer(async (req, res) => {
     if (!proxyAllowed(ip)) { res.writeHead(407, { 'Content-Type': 'text/plain' }); return res.end('not paired'); }
     return handleHttpProxy(req, res);
   }
-  const url = new URL(req.url, 'http://x');
+  let url;
+  try { url = new URL(req.url, 'http://x'); } catch { return send(res, 400, { error: 'bad url' }); }
   const path = url.pathname;
   try {
     if (path === '/api/ping') return send(res, 200, { ok: true, name: 'AG Remote', version: APP_VERSION });
@@ -2869,6 +2874,7 @@ async function dl(){
       const width = clamp(url.searchParams.get('w'), 480, 3840, 1280);
       const quality = clamp(url.searchParams.get('q'), 30, 95, 65);
       const p = spawn(WINCAP_EXE, ['stream', String(quality), String(width), String(fps)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      p.stderr.resume(); // 必须读掉，否则管道塞满后截屏程序会卡住
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.socket?.setNoDelay?.(true);
       // 流控：手机每收到一帧回一次 ack（/api/browser/stream/ack），最多 3 帧在途；网慢时只保留最新一帧，避免画面和操控被积压帧拖慢好几秒
@@ -2887,6 +2893,7 @@ async function dl(){
       // 手机网络断了但连接没正常关闭时，帧会一直积压发不出去：15 秒没能发出任何一帧就停掉截图程序
       const stall = setInterval(() => { if (sid && flow.credits <= 0 && Date.now() - lastSent > 3000) flow.credits = 1; trySend(); if (Date.now() - lastSent > 15000) { try { p.kill(); } catch {} try { res.destroy(); } catch {} } }, 5000);
       p.on('exit', () => clearInterval(stall));
+      p.on('error', () => { clearInterval(stall); try { res.destroy(); } catch {} });
       p.stdout.on('data', chunk => {
         buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
         let latest = null;
@@ -3302,12 +3309,16 @@ async function handleVoiceUpgrade(req, socket, head) {
 }
 
 server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => {}); // 握手期间手机断开不让服务崩溃
   if (!allowedRemote(socket.remoteAddress || '')) return socket.destroy();
-  if (new URL(req.url, 'http://x').pathname === '/api/voice/ws') return handleVoiceUpgrade(req, socket, head);
+  let pathname = '';
+  try { pathname = new URL(req.url, 'http://x').pathname; } catch {}
+  if (pathname === '/api/voice/ws') return handleVoiceUpgrade(req, socket, head).catch(() => { try { socket.destroy(); } catch {} });
   socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n');
 });
 
 server.on('connect', async (req, clientSocket, head) => {
+  clientSocket.on('error', () => {}); // 代理连接中途断开不让服务崩溃
   clientSocket.pause();
   clientSocket.setNoDelay(true);
   const ip = clientSocket.remoteAddress || '';
@@ -3394,6 +3405,16 @@ server.on('error', e => {
   if (e.code === 'EADDRINUSE') { log(`端口 ${PORT} 已被占用，可能已经有一个 AG Remote 在运行，本次退出`); process.exit(3); }
   throw e;
 });
+process.on('uncaughtException', e => log('未处理的异常（已忽略，服务继续运行）：', e?.stack || e));
+process.on('unhandledRejection', e => log('未处理的异常（已忽略，服务继续运行）：', e?.stack || e));
+
+// 每 10 分钟清理一次：排队消息的附件超过 30 分钟没被用掉就丢掉；每个对话的发送设置最多留最近 300 个
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of queuedExtrasByConv) if (now - v.at > 30 * 60 * 1000) queuedExtrasByConv.delete(k);
+  while (lastUserConfigByConv.size > 300) lastUserConfigByConv.delete(lastUserConfigByConv.keys().next().value);
+}, 10 * 60 * 1000).unref();
+
 server.listen(PORT, '0.0.0.0', () => {
   log(`AG Remote 已启动，端口 ${PORT}`);
   log(`配对码：${config.pairCode}（也写在 data\\pairing-code.txt）`);

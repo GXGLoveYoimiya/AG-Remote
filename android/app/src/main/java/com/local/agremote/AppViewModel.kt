@@ -131,10 +131,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_updateProgress.value != null) return
         _updateProgress.value = 0f
         viewModelScope.launch {
-            runCatching { api.updateApk { p -> _updateProgress.value = p } }
-                .onSuccess { bytes ->
+            val dest = java.io.File(getApplication<Application>().cacheDir, "preview/AGRemote-${u.version}.apk")
+            runCatching { api.updateApk(dest) { p -> _updateProgress.value = p } }
+                .onSuccess { f ->
                     _update.value = null
-                    com.local.agremote.ui.openExternally(getApplication(), bytes, "AGRemote-${u.version}.apk", "application/vnd.android.package-archive")
+                    // 调起系统安装（和打开附件里的 APK 一样走 FileProvider）
+                    runCatching {
+                        val ctx = getApplication<Application>()
+                        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { _toast.tryEmit("下载更新失败：" + err(it)) }
                 }
                 .onFailure { _toast.tryEmit("下载更新失败：" + err(it)) }
             _updateProgress.value = null
@@ -835,6 +842,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _activeHostId.value = h.id
         _paired.value = h.token.isNotBlank()
         if (reconnect) {
+            WatchService.restart(getApplication()) // 后台通知也改连新电脑
             stop()
             _link.value = Link.Connecting
             _list.value = emptyList()
@@ -1416,7 +1424,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    // 尾部拉取异常时回退到全量加载
+                    // 尾部拉取异常时回退到全量加载（先清掉自己这个任务，不然回退会被“正在加载”挡住，界面一直转圈）
+                    if (chatJobId == id) chatJob = null
                     reloadChat(id, full = true)
                 }
         }
