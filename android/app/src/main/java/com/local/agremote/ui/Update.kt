@@ -46,7 +46,8 @@ fun UpdateDialog(vm: AppViewModel) {
         text = {
             Column {
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                    Markdown(notesFor(info.notes, lang), Modifier.fillMaxWidth(), sizeSp = 14f)
+                    // 和其他弹窗的正文一样：14sp、次要文字颜色
+                    Markdown(notesFor(info.notes, lang), Modifier.fillMaxWidth(), sizeSp = 14f, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (downloading) {
                     Spacer(Modifier.height(12.dp))
@@ -56,7 +57,7 @@ fun UpdateDialog(vm: AppViewModel) {
         },
         confirmButton = {
             TextButton(onClick = { vm.installUpdate() }, enabled = !downloading) {
-                Text(if (downloading) tr("正在下载…") else tr("更新"), color = if (downloading) MaterialTheme.colorScheme.onSurfaceVariant else accentText())
+                Text(if (downloading) tr("正在下载…") else tr("更新"))
             }
         },
         dismissButton = {

@@ -3,6 +3,7 @@ package com.local.agremote.ui
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Person
@@ -129,7 +130,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = {
         AppTopBar(title, onBack = { if (page == startPage) onBack() else page = startPage }) {
             if (page == "usage") IconButton(onClick = { vm.loadAccount() }) { Icon(Icons.Rounded.Refresh, tr("刷新")) }
-            if (page == "main") AboutMenu()
+            if (page == "main") AboutMenu(vm)
         }
     }) { pad ->
         val startListState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -502,7 +503,7 @@ private const val REPO = "https://github.com/GXGLoveYoimiya/AGRemote"
 
 /** 设置页右上角的“关于”菜单（照 Claude）：版本号、源代码、许可证、帮助与支持。 */
 @Composable
-private fun AboutMenu() {
+private fun AboutMenu(vm: AppViewModel) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var open by remember { mutableStateOf(false) }
     val version = remember {
@@ -516,6 +517,8 @@ private fun AboutMenu() {
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
             DropdownMenuItem(text = { Text(tr("版本") + " " + version) }, onClick = {}, enabled = false,
                 colors = androidx.compose.material3.MenuDefaults.itemColors(disabledTextColor = MaterialTheme.colorScheme.onSurface))
+            DropdownMenuItem(text = { Text(tr("检查更新")) }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.Refresh, null) },
+                onClick = { open = false; vm.checkUpdate(manual = true) })
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             listOf(tr("源代码") to REPO, tr("许可证") + " · GPL-3.0" to "$REPO/blob/main/LICENSE").forEach { (label, url) ->
                 DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },

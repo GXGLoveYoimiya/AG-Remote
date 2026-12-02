@@ -2507,7 +2507,7 @@ async function dl(){
     }
     // 检查更新：电脑去 GitHub 查最新发布（缓存 30 分钟），安装包也由电脑代下（走电脑网络）
     if (path === '/api/update' && req.method === 'GET') {
-      const r = await latestRelease();
+      const r = await latestRelease(url.searchParams.get('fresh') === '1'); // 手动检查更新不用缓存
       return r ? send(res, 200, { version: r.version, notes: r.notes, hasApk: !!r.apk }) : send(res, 502, { error: '查不到更新' });
     }
     if (path === '/api/update/apk' && req.method === 'GET') {
@@ -3131,8 +3131,8 @@ function voiceLogEvents(id) {
 }
 
 let releaseCache = null; // { at, data }
-async function latestRelease() {
-  if (releaseCache && Date.now() - releaseCache.at < 30 * 60000) return releaseCache.data;
+async function latestRelease(fresh = false) {
+  if (!fresh && releaseCache && Date.now() - releaseCache.at < 30 * 60000) return releaseCache.data;
   try {
     const r = await fetch('https://api.github.com/repos/GXGLoveYoimiya/AG-Remote/releases/latest',
       { headers: { 'User-Agent': 'AGRemote', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) });

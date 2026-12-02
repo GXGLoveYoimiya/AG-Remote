@@ -204,16 +204,16 @@ private fun splitFences(text: String): List<MdSeg> {
 
 /** 用原生 TextView 渲染 Markdown（Markwon），代码块单独渲染并带右上角复制按钮。 */
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier, sizeSp: Float = 15.5f, onLink: ((String) -> Unit)? = null) {
+fun Markdown(text: String, modifier: Modifier = Modifier, sizeSp: Float = 15.5f, onLink: ((String) -> Unit)? = null, color: androidx.compose.ui.graphics.Color? = null) {
     val segs = remember(text) { splitMarkdown(text) }
     if (segs.size == 1 && segs[0] is MdSeg.Prose) {
-        MarkwonText((segs[0] as MdSeg.Prose).text, modifier, sizeSp, onLink)
+        MarkwonText((segs[0] as MdSeg.Prose).text, modifier, sizeSp, onLink, color)
         return
     }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         segs.forEach { seg ->
             when (seg) {
-                is MdSeg.Prose -> MarkwonText(seg.text, Modifier.fillMaxWidth(), sizeSp, onLink)
+                is MdSeg.Prose -> MarkwonText(seg.text, Modifier.fillMaxWidth(), sizeSp, onLink, color)
                 is MdSeg.Code -> CodeBlockCard(seg.lang, seg.code, onLink)
                 is MdSeg.Table -> TableCard(seg, sizeSp, onLink)
             }
@@ -650,11 +650,11 @@ private class MarkdownTextView(context: Context) : TextView(context) {
 }
 
 @Composable
-private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Float = 15.5f, onLink: ((String) -> Unit)? = null) {
+private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Float = 15.5f, onLink: ((String) -> Unit)? = null, color: androidx.compose.ui.graphics.Color? = null) {
     val ctx = LocalContext.current
     val appTypeface = LocalAppTypeface.current
     val cs = MaterialTheme.colorScheme
-    val fg = cs.onSurface.toArgb()
+    val fg = (color ?: cs.onSurface).toArgb()
     val link = accentText(cs.primary).toArgb()
     val linkBg = cs.primaryContainer.copy(alpha = 0.52f).toArgb()
     val codeBg = cs.surfaceContainerHighest.copy(alpha = 0.72f).toArgb()

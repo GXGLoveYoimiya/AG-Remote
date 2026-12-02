@@ -925,8 +925,8 @@ class Api(private val prefs: Prefs) {
     }
 
     /** GitHub 上的最新版本（电脑代查）：版本号、更新说明 */
-    suspend fun latestUpdate(): Pair<String, String>? = runCatching {
-        val o = call(req("/api/update").build())
+    suspend fun latestUpdate(fresh: Boolean = false): Pair<String, String>? = runCatching {
+        val o = call(req("/api/update" + if (fresh) "?fresh=1" else "").build())
         o.optString("version").takeIf { it.isNotBlank() && o.optBoolean("hasApk") }?.let { it to o.optString("notes") }
     }.getOrNull()
 

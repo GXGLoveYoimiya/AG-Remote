@@ -106,18 +106,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var updateChecked = false
 
     /** 每次启动查一次（App 进程活着时回到前台不重复查） */
-    fun checkUpdate() {
-        if (updateChecked) return
+    fun checkUpdate(manual: Boolean = false) {
+        if (!manual && updateChecked) return
         updateChecked = true
+        if (manual) _toast.tryEmit("正在检查更新…")
         viewModelScope.launch {
             var r: Pair<String, String>? = null
-            repeat(5) { // 刚启动可能还没连上电脑：隔几秒再试
-                r = api.latestUpdate(); if (r != null) return@repeat
+            for (k in 0 until if (manual) 1 else 5) { // 刚启动可能还没连上电脑：隔几秒再试
+                r = api.latestUpdate(fresh = manual)
+                if (r != null) break
                 kotlinx.coroutines.delay(4000)
             }
-            val (ver, notes) = r ?: return@launch
+            val (ver, notes) = r ?: run { if (manual) _toast.tryEmit("检查更新失败"); return@launch }
             val cur = runCatching { getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName }.getOrNull().orEmpty()
             if (newerVersion(ver, cur)) _update.value = UpdateInfo(ver, notes)
+            else if (manual) _toast.tryEmit("已是最新版本")
         }
     }
 
