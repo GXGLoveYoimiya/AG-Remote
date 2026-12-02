@@ -261,7 +261,7 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                 val curPresetKey = if (d.permissionPreset == "AGENT_PERMISSION_PRESET_UNSPECIFIED") "" else d.permissionPreset
                 val curPresetLabel = presetOptions.find { it.first == curPresetKey }?.second ?: tr("继承全局设置")
                 CardGroup {
-                    Box {
+                    Box(Modifier.fillMaxWidth()) {
                         ListRow(
                             title = tr("权限预设"),
                             value = curPresetLabel,
@@ -271,6 +271,8 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                             },
                             onClick = { presetMenu = true },
                         )
+                        // 菜单挂在这一行的右下角：从右侧当前值下方弹出，右对齐
+                        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp)) {
                         DropdownMenu(presetMenu, { presetMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
                             presetOptions.forEach { (key, label) ->
                                 DropdownMenuItem(
@@ -279,6 +281,7 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                                     onClick = { presetMenu = false; vm.updateProjectSettings(d.id, permissionPreset = key) },
                                 )
                             }
+                        }
                         }
                     }
                     CardDivider(indent = false)
@@ -343,11 +346,13 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        TextButton(
-                            onClick = { showTokenDetails = !showTokenDetails },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        ) {
-                            Text(if (showTokenDetails) tr("收起明细") else tr("显示 {0} 项明细", tb.items.size))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { // 放在右下角（同电脑端）
+                            TextButton(
+                                onClick = { showTokenDetails = !showTokenDetails },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            ) {
+                                Text(if (showTokenDetails) tr("收起明细") else tr("显示 {0} 项明细", tb.items.size))
+                            }
                         }
                         if (showTokenDetails) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
