@@ -384,6 +384,14 @@ class Prefs(ctx: Context) {
         get() = sp.getString("link_open_mode", "ask") ?: "ask"
         set(v) = sp.edit().putString("link_open_mode", v).apply()
     /** 侧边栏会话排序：last_updated（最近更新）/ last_user_prompt（最近提问） */
+    /** 置顶会话的排序：last_updated / last_user_prompt / custom（自定义顺序） */
+    var pinnedSort: String
+        get() = sp.getString("pinned_sort", "last_updated") ?: "last_updated"
+        set(v) = sp.edit().putString("pinned_sort", v).apply()
+    /** 置顶会话的自定义顺序（对话 ID，逗号分隔） */
+    var pinnedOrder: List<String>
+        get() = (sp.getString("pinned_order", "") ?: "").split(',').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("pinned_order", v.joinToString(",")).apply()
     var convSort: String
         get() = sp.getString("conv_sort", "last_updated") ?: "last_updated"
         set(v) = sp.edit().putString("conv_sort", v).apply()

@@ -1,5 +1,8 @@
 package com.local.agremote.ui
 
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -128,7 +131,20 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
             f.sortedByDescending { it.updated }
         }
     }
-    val pinnedConvs = remember(filteredSorted) { filteredSorted.filter { it.pinned } }
+    val pinnedSort by vm.pinnedSort.collectAsState()
+    val pinnedOrder by vm.pinnedOrder.collectAsState()
+    // 置顶会话按自己的排序方式；自定义顺序里没有的（新置顶的）排在最前面
+    val pinnedConvs = remember(filteredSorted, pinnedSort, pinnedOrder) {
+        val p = filteredSorted.filter { it.pinned }
+        when (pinnedSort) {
+            "custom" -> { val idx = pinnedOrder.withIndex().associate { it.value to it.index }; p.sortedBy { idx[it.id] ?: -1 } }
+            "last_user_prompt" -> p.sortedByDescending { it.lastPrompt.ifBlank { it.updated } }
+            else -> p.sortedByDescending { it.updated }
+        }
+    }
+    var pinnedOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var convsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var pinnedMenu by remember { mutableStateOf(false) }
     val standaloneConvs = remember(filteredSorted, projectConvIds) {
         filteredSorted.filter { !it.pinned && it.id !in projectConvIds }
     }
@@ -194,15 +210,39 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
             if (pinnedConvs.isNotEmpty()) {
                 item(key = "sec_pinned") {
                     HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Text(tr("置顶会话"), Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SectionToggle(tr("置顶会话"), pinnedOpen, Modifier.weight(1f)) { pinnedOpen = !pinnedOpen }
+                        Box {
+                            IconButton(onClick = { pinnedMenu = true }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.MoreVert, tr("排序方式"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            DropdownMenu(pinnedMenu, { pinnedMenu = false }, shape = RoundedCornerShape(16.dp), containerColor = sheetCardColor()) {
+                                Text(tr("排序方式"), Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                listOf("last_updated" to tr("最近更新"), "last_user_prompt" to tr("最近提问"), "custom" to tr("自定义顺序")).forEach { (k, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        trailingIcon = { if (pinnedSort == k) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
+                                        onClick = { pinnedMenu = false; vm.setPinnedSort(k, pinnedConvs.map { it.id }) },
+                                    )
+                                }
+                                if (pinnedSort == "custom") Text(tr("长按置顶的对话，可以上移或下移"), Modifier.padding(horizontal = 14.dp, vertical = 6.dp).widthIn(max = 220.dp),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
-                items(pinnedConvs, key = { "pin_${it.id}" }) { c ->
+                if (pinnedOpen) items(pinnedConvs, key = { "pin_${it.id}" }) { c ->
+                    val ids = pinnedConvs.map { it.id }
+                    val i = ids.indexOf(c.id)
                     ConvItem(
                         vm = vm, c = c, selected = c.id == chat.id,
                         isAuto = c.isAutomation || c.id in sidecarConvIds,
-                        timeIso = if (convSort == "last_user_prompt") c.lastPrompt.ifBlank { c.updated } else c.updated,
+                        timeIso = if (pinnedSort == "last_user_prompt") c.lastPrompt.ifBlank { c.updated } else c.updated,
                         groupTag = groupNameMap[c.groupId],
+                        // 自定义顺序：长按菜单里可以上移/下移（同电脑端右键菜单的 Move Up / Move Down）
+                        onMoveUp = if (pinnedSort == "custom" && i > 0) ({ vm.movePinned(c.id, true, ids) }) else null,
+                        onMoveDown = if (pinnedSort == "custom" && i < ids.size - 1) ({ vm.movePinned(c.id, false, ids) }) else null,
                     ) { vm.openChat(c.id); onClose() }
                 }
             }
@@ -214,12 +254,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // 点标题折叠/展开整个项目列表（同电脑端）
-                    Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { projectsOpen = !projectsOpen }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr("项目列表"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Icon(if (projectsOpen) Icons.Rounded.ExpandMore else Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
-                            Modifier.padding(start = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    SectionToggle(tr("项目列表"), projectsOpen, Modifier.weight(1f)) { projectsOpen = !projectsOpen }
                     Box {
                         val filterActive = convFilterUnread || convSort != "last_updated"
                         IconButton(onClick = { sortMenu = true }, modifier = Modifier.size(32.dp)) {
@@ -329,15 +364,14 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                     Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(tr("会话列表"), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SectionToggle(tr("会话列表"), convsOpen, Modifier.weight(1f)) { convsOpen = !convsOpen }
                     IconButton(onClick = { vm.newChat(); onClose() }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.Add, tr("新建对话"), Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            items(standaloneConvs, key = { it.id }) { c ->
+            if (convsOpen) items(standaloneConvs, key = { it.id }) { c ->
                 ConvItem(
                     vm = vm, c = c, selected = c.id == chat.id,
                     isAuto = c.isAutomation || c.id in sidecarConvIds,
@@ -351,14 +385,14 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                         androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.2.dp)
                     }
                 }
-            } else if (listHasMore) { // 先看还有没有下一页：这一页可能全是归档的，显示出来的为 0 也要继续加载
+            } else if (listHasMore && convsOpen) { // 先看还有没有下一页：这一页可能全是归档的，显示出来的为 0 也要继续加载
                 item(key = "drawer_more") {
                     androidx.compose.runtime.LaunchedEffect(list.size) { vm.loadMoreConversations() }
                     Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                         androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.2.dp)
                     }
                 }
-            } else if (standaloneConvs.isEmpty() && pinnedConvs.isEmpty()) {
+            } else if (convsOpen && standaloneConvs.isEmpty() && pinnedConvs.isEmpty()) {
                 item(key = "drawer_empty") {
                     Text(
                         if (convFilterUnread) tr("没有未读对话") else tr("还没有对话"),
@@ -405,6 +439,16 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
             onDismiss = { creatingProject = false },
             onOk = { n, f -> creatingProject = false; vm.createProject(n, f) },
         )
+    }
+}
+
+/** 侧边栏分区标题：点一下折叠/展开，右边的小箭头表示当前状态 */
+@Composable
+private fun SectionToggle(label: String, open: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    Row(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggle).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(if (open) Icons.Rounded.ExpandMore else Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
+            Modifier.padding(start = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -463,6 +507,8 @@ private fun ConvItem(
     timeIso: String = c.updated,
     groupTag: String? = null,
     indent: androidx.compose.ui.unit.Dp = 0.dp,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -498,7 +544,7 @@ private fun ConvItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        ConvActionMenus(vm, c, expanded = menu, onDismiss = { menu = false })
+        ConvActionMenus(vm, c, expanded = menu, onDismiss = { menu = false }, onMoveUp = onMoveUp, onMoveDown = onMoveDown)
     }
 }
 
@@ -512,6 +558,8 @@ fun ConvActionMenus(
     showNewChat: Boolean = false,
     onCommandPalette: (() -> Unit)? = null,
     onOverview: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     var subMenu by remember(c.id) { mutableStateOf<String?>(null) }
     var renaming by remember(c.id) { mutableStateOf(false) }
@@ -554,6 +602,10 @@ fun ConvActionMenus(
                         DropdownMenuItem(text = { Text(if (c.pinned) tr("取消置顶") else tr("置顶")) },
                             leadingIcon = { Icon(if (c.pinned) Icons.Outlined.PushPin else Icons.Rounded.PushPin, null) },
                             onClick = { onDismiss(); vm.setPinned(c.id, !c.pinned) })
+                        if (onMoveUp != null) DropdownMenuItem(text = { Text(tr("上移")) }, leadingIcon = { Icon(Icons.Rounded.ArrowUpward, null) },
+                            onClick = { onDismiss(); onMoveUp() })
+                        if (onMoveDown != null) DropdownMenuItem(text = { Text(tr("下移")) }, leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null) },
+                            onClick = { onDismiss(); onMoveDown() })
                         DropdownMenuItem(text = { Text(if (c.unread) tr("标为已读") else tr("标为未读")) },
                             leadingIcon = { Icon(if (c.unread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread, null) },
                             onClick = { onDismiss(); vm.setUnread(c.id, !c.unread) })

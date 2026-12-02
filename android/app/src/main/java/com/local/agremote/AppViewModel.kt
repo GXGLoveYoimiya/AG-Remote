@@ -691,6 +691,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _convFilterUnread = MutableStateFlow(prefs.convFilterUnread)
     val convFilterUnread = _convFilterUnread.asStateFlow()
     fun setConvSort(mode: String) { prefs.convSort = mode; _convSort.value = mode }
+
+    // 置顶会话自己的排序（同电脑端：最近更新 / 最近提问 / 自定义顺序）。电脑端的自定义顺序也只存在本机，这里存手机上
+    private val _pinnedSort = MutableStateFlow(prefs.pinnedSort); val pinnedSort = _pinnedSort.asStateFlow()
+    private val _pinnedOrder = MutableStateFlow(prefs.pinnedOrder); val pinnedOrder = _pinnedOrder.asStateFlow()
+    /** 切到“自定义顺序”时，以当前看到的顺序作为起点 */
+    fun setPinnedSort(mode: String, currentIds: List<String>) {
+        if (mode == "custom" && _pinnedSort.value != "custom") setPinnedOrder(currentIds)
+        prefs.pinnedSort = mode; _pinnedSort.value = mode
+    }
+    private fun setPinnedOrder(ids: List<String>) { prefs.pinnedOrder = ids; _pinnedOrder.value = ids }
+    /** 自定义顺序下把某个置顶对话上移/下移一位（shownIds = 当前显示的顺序） */
+    fun movePinned(id: String, up: Boolean, shownIds: List<String>) {
+        val l = shownIds.toMutableList(); val i = l.indexOf(id); val j = if (up) i - 1 else i + 1
+        if (i < 0 || j !in l.indices) return
+        l[i] = l[j]; l[j] = id
+        setPinnedOrder(l)
+    }
     fun setConvFilterUnread(on: Boolean) { prefs.convFilterUnread = on; _convFilterUnread.value = on }
     /** 电脑上当前选的模型（新对话默认用它）。 */
     private var pcModel = ""
