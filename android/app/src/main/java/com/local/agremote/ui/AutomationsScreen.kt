@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -192,15 +193,16 @@ private fun AutomationEditor(vm: AppViewModel, a: Automation?, onOpenChat: (Stri
         return "CRON_TZ=$tz $body"
     }
 
-    AppBottomSheet(onDismissRequest = onClose) { _ ->
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(horizontal = 20.dp)
-            .padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // 固定 88% 高度、顶上留空，内容在面板里滚动，面板本身不会被拉到顶或上下跳（同概览、代码全屏面板）
+    AppBottomSheet(onDismissRequest = onClose, contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) }) { _ ->
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).sheetFlingGuard().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding()
+            .padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (a == null) tr("新建自动化") else tr("编辑自动化"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(if (a == null) tr("新建自动化") else tr("编辑自动化"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 if (a != null) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, tr("删除"), tint = MaterialTheme.colorScheme.error) }
             }
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(tr("名称")) }, singleLine = true)
-            OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().height(140.dp), label = { Text(tr("到时间让 agent 做什么")) })
+            OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth().height(100.dp), label = { Text(tr("到时间让 agent 做什么")) })
             Text(tr("什么时候运行"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("daily" to "每天", "weekday" to "工作日", "weekly" to "每周", "hourly" to "每小时", "custom" to "自定义").forEach { (k, l) ->
@@ -219,15 +221,22 @@ private fun AutomationEditor(vm: AppViewModel, a: Automation?, onOpenChat: (Stri
                 else -> TimeWheels(hour = hour, minute = minute, onHour = { hour = it }, onMinute = { minute = it })
             }
             Text(tr("将会：") + cronText(cron()), style = MaterialTheme.typography.bodyMedium, color = accentText(MaterialTheme.colorScheme.primary))
-            Button(
-                onClick = {
-                    busy = true
-                    vm.saveAutomation(a?.id, name.ifBlank { prompt.take(20) }, cron(), prompt, "") { ok -> busy = false; if (ok) onClose() }
-                },
-                enabled = !busy && prompt.isNotBlank() && (mode != "weekly" || days.isNotEmpty()),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(tr("保存")) }
-            if (a != null) AutomationRuns(vm, a, onOpenChat = { id -> onClose(); onOpenChat(id) })
+            var runTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (a != null) androidx.compose.material3.FilledTonalButton(onClick = { vm.runAutomationNow(a.id) { runTick++ } },
+                    modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(androidx.compose.material.icons.Icons.Rounded.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(tr("立即运行"))
+                }
+                Button(
+                    onClick = {
+                        busy = true
+                        vm.saveAutomation(a?.id, name.ifBlank { prompt.take(20) }, cron(), prompt, "") { ok -> busy = false; if (ok) onClose() }
+                    },
+                    enabled = !busy && prompt.isNotBlank() && (mode != "weekly" || days.isNotEmpty()),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(tr("保存")) }
+            }
+            if (a != null) AutomationRuns(vm, a, runTick, onOpenChat = { id -> onClose(); onOpenChat(id) })
         }
     }
 
@@ -243,14 +252,10 @@ private fun AutomationEditor(vm: AppViewModel, a: Automation?, onOpenChat: (Stri
 
 /** 已有自动化：立即运行一次 + 运行记录（每次运行开出的对话，点开看） */
 @Composable
-private fun AutomationRuns(vm: AppViewModel, a: Automation, onOpenChat: (String) -> Unit) {
+private fun AutomationRuns(vm: AppViewModel, a: Automation, reload: Int, onOpenChat: (String) -> Unit) {
     var runs by remember { mutableStateOf<List<com.local.agremote.AutomationRun>?>(null) }
-    var reload by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(a.id, reload) { runs = vm.automationRuns(a.id) ?: emptyList() }
     val convs by vm.list.collectAsState()
-    androidx.compose.material3.OutlinedButton(onClick = { vm.runAutomationNow(a.id) { reload++ } }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        Icon(androidx.compose.material.icons.Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("立即运行"))
-    }
     Text(tr("运行记录"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val l = runs
     when {
@@ -288,23 +293,23 @@ private fun TimeWheels(hour: Int?, minute: Int, onHour: (Int) -> Unit, onMinute:
 
 @Composable
 private fun NumberWheel(count: Int, value: Int, onChange: (Int) -> Unit) {
-    val itemH = 44.dp
+    val itemH = 38.dp
     val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = value.coerceIn(0, count - 1))
     val fling = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state)
     val itemPx = with(androidx.compose.ui.platform.LocalDensity.current) { itemH.toPx() }
-    // 停在中间的那一项（上下各留两格空白，所以第一项能滚到中间）
+    // 停在中间的那一项（上下各留一格空白，所以第一项能滚到中间）
     val center by androidx.compose.runtime.remember {
         androidx.compose.runtime.derivedStateOf {
             (state.firstVisibleItemIndex + if (state.firstVisibleItemScrollOffset > itemPx / 2) 1 else 0).coerceIn(0, count - 1)
         }
     }
     LaunchedEffect(state.isScrollInProgress) { if (!state.isScrollInProgress && center != value) onChange(center) }
-    Box(Modifier.width(76.dp).height(itemH * 5), contentAlignment = Alignment.Center) {
+    Box(Modifier.width(72.dp).height(itemH * 3), contentAlignment = Alignment.Center) {
         // 中间的高亮条
         androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().height(itemH)) {}
         androidx.compose.foundation.lazy.LazyColumn(state = state, flingBehavior = fling, modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = itemH * 2),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = itemH),
             horizontalAlignment = Alignment.CenterHorizontally) {
             items(count) { i ->
                 val d = kotlin.math.abs(i - center)
