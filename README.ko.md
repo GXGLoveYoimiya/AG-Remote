@@ -4,7 +4,7 @@
 
 <p align="center">PC의 Antigravity를 스마트폰 네이티브 앱으로 원격 사용</p>
 
-<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.md">English</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > 비공식 프로젝트이며 Google과 무관합니다. Antigravity가 로컬에서 제공하는 내부 비공개 API를 호출하므로 Antigravity 업데이트에 따라 함께 수정이 필요할 수 있습니다. 본 프로젝트는 개인 네트워크를 통해 본인 PC에 설치된 정품 Antigravity를 개인적으로 원격 제어하는 용도로만 사용할 수 있으며, API 리버스 프록시, 다중 계정 공유 또는 어떠한 상업적 용도도 지원하거나 허용하지 않습니다.
 

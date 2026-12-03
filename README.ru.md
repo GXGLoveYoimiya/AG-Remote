@@ -4,7 +4,7 @@
 
 <p align="center">Управляйте Antigravity на ПК удалённо через нативное Android-приложение</p>
 
-<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>Русский</b> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>Русский</b> · <a href="README.pt.md">Português</a></p>
 
 > Неофициальный проект, не связанный с Google. Он использует локальный внутренний интерфейс Antigravity, поэтому после обновлений Antigravity может требоваться адаптация. Проект предназначен исключительно для личного удалённого управления лицензионным Antigravity на собственном ПК по частной сети; обратное проксирование API, совместное использование аккаунта несколькими лицами и любое коммерческое применение не поддерживаются и запрещены.
 

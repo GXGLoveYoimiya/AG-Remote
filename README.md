@@ -2,151 +2,151 @@
 
 <h1 align="center">AG Remote</h1>
 
-<p align="center">A native Android remote for Antigravity on your PC</p>
+<p align="center">用手机原生 App 远程使用电脑上的 Antigravity</p>
 
-<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <b>English</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
-> Unofficial project, not affiliated with Google. It talks to Antigravity's local, undocumented API, which may change between versions. It is intended solely for personal remote control of an official Antigravity installation on your own PC over a private network — not for API reverse proxying, account sharing, or any commercial use.
+> 非官方项目，与 Google 无关。它调用的是 Antigravity 在本机提供的内部接口，Antigravity 更新后可能需要跟着适配。本项目仅用于个人通过私人网络远程控制自己电脑上已安装的正版 Antigravity，不支持也不允许用于 API 反代、多人共享账号或任何商业用途。
 
-## Screenshots
+## 截图
 
-**Chat**
+**对话**
 
-<p><img src="docs/screenshots/home.jpg" width="160" alt="Home">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="Chat with a voice call">
-<img src="docs/screenshots/live-voice.jpg" width="160" alt="Live voice">
-<img src="docs/screenshots/math.jpg" width="160" alt="Math">
-<img src="docs/screenshots/models.jpg" width="160" alt="Model picker">
+<p><img src="docs/screenshots/home.jpg" width="160" alt="主页">
+<img src="docs/screenshots/voice-chat.jpg" width="160" alt="语音通话记录">
+<img src="docs/screenshots/live-voice.jpg" width="160" alt="实时语音">
+<img src="docs/screenshots/math.jpg" width="160" alt="数学公式">
+<img src="docs/screenshots/models.jpg" width="160" alt="选择模型">
 <img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/thinking.jpg" width="160" alt="Thinking level"></p>
+<img src="docs/screenshots/thinking.jpg" width="160" alt="思考强度"></p>
 
-**Input**
+**输入**
 
-<p><img src="docs/screenshots/attach.jpg" width="160" alt="Add to chat">
-<img src="docs/screenshots/slash.jpg" width="160" alt="Slash commands">
-<img src="docs/screenshots/mention.jpg" width="160" alt="Mentions"></p>
+<p><img src="docs/screenshots/attach.jpg" width="160" alt="添加到会话">
+<img src="docs/screenshots/slash.jpg" width="160" alt="斜杠指令">
+<img src="docs/screenshots/mention.jpg" width="160" alt="提及"></p>
 
-**Sidebar and automations**
+**侧边栏与自动化**
 
-<p><img src="docs/screenshots/drawer.jpg" width="160" alt="Sidebar">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="New automation"></p>
+<p><img src="docs/screenshots/drawer.jpg" width="160" alt="侧边栏">
+<img src="docs/screenshots/new-automation.jpg" width="160" alt="新建自动化"></p>
 
-**Browser and PC live view**
+**浏览器与电脑实况**
 
-<p><img src="docs/screenshots/browser.jpg" width="160" alt="Browser">
-<img src="docs/screenshots/tab-menu.jpg" width="160" alt="Tab menu">
-<img src="docs/screenshots/pc-live.jpg" width="160" alt="PC live view"></p>
+<p><img src="docs/screenshots/browser.jpg" width="160" alt="浏览器">
+<img src="docs/screenshots/tab-menu.jpg" width="160" alt="标签页菜单">
+<img src="docs/screenshots/pc-live.jpg" width="160" alt="电脑实况"></p>
 
-**Settings**
+**设置**
 
-<p><img src="docs/screenshots/settings.jpg" width="160" alt="Settings">
-<img src="docs/screenshots/settings-2.jpg" width="160" alt="Settings">
-<img src="docs/screenshots/usage.jpg" width="160" alt="Usage">
-<img src="docs/screenshots/voice-settings.jpg" width="160" alt="Live voice settings">
-<img src="docs/screenshots/notifications.jpg" width="160" alt="Notifications">
-<img src="docs/screenshots/sandbox.jpg" width="160" alt="Sandbox mode">
-<img src="docs/screenshots/link-open.jpg" width="160" alt="Open links with">
-<img src="docs/screenshots/theme.jpg" width="160" alt="Theme and colors">
-<img src="docs/screenshots/font.jpg" width="160" alt="Font">
-<img src="docs/screenshots/language.jpg" width="160" alt="Language"></p>
+<p><img src="docs/screenshots/settings.jpg" width="160" alt="设置">
+<img src="docs/screenshots/settings-2.jpg" width="160" alt="设置">
+<img src="docs/screenshots/usage.jpg" width="160" alt="用量">
+<img src="docs/screenshots/voice-settings.jpg" width="160" alt="实时语音设置">
+<img src="docs/screenshots/notifications.jpg" width="160" alt="消息推送">
+<img src="docs/screenshots/sandbox.jpg" width="160" alt="沙盒模式">
+<img src="docs/screenshots/link-open.jpg" width="160" alt="链接打开方式">
+<img src="docs/screenshots/theme.jpg" width="160" alt="主题风格与配色">
+<img src="docs/screenshots/font.jpg" width="160" alt="字体">
+<img src="docs/screenshots/language.jpg" width="160" alt="语言"></p>
 
-## What it is
+## 这是什么
 
-AG Remote lets you use Antigravity on your PC from your phone: watch the agent work, send messages, approve actions and switch models, much as if you were at your desk. It has two parts:
+AG Remote 让你在手机上使用电脑里的 Antigravity：看 agent 干活、发消息、审批、切模型，和坐在电脑前差不多。它由两部分组成：
 
-- **An Android app**: a native Compose UI, not a web view wrapper.
-- **A PC service**: a small Node.js program that turns Antigravity's local `language_server` API into something phone-friendly.
+- **安卓 App**：原生 Compose 界面，不是网页套壳。
+- **电脑端服务**：一个很小的 Node.js 程序，把 Antigravity 本机 `language_server` 的接口整理成手机好用的形式。
 
-The phone and the PC connect over [Tailscale](https://tailscale.com/); nothing goes through a third-party server.
+手机和电脑之间通过 [Tailscale](https://tailscale.com/) 连接，不经过任何第三方服务器。
 
-## Features
+## 功能
 
-### Chat
-- Browse, start and continue conversations with live progress. Thinking and tool steps are folded into a collapsible "thinking" block.
-- Markdown, code blocks (with a full-screen view), tables (scroll sideways) and math (long formulas wrap in portrait).
-- **Approvals**: approve or deny the agent's command and permission requests and answer its questions; continue a proposed plan with one tap.
-- **Undo**: take back your own message, optionally reverting the file changes too.
-- **Side questions**: ask something on the side, with the current chat as context, without interrupting it.
-- **Sub-agents**: see them in the overview, open one as a full chat, stop one or all of them.
+### 对话
+- 查看、新建、继续对话，实时显示进度；思考过程和工具调用收在可折叠的“思考过程”里。
+- Markdown、代码块（可全屏查看）、表格（可左右滑动）、数学公式（长公式在竖屏下自动换行）。
+- **审批**：批准或拒绝 agent 的命令和权限请求，回答它的提问；agent 给出计划后可一键继续执行。
+- **撤回**：撤回自己的消息，可选同时还原文件改动。
+- **侧问**：带着当前对话的上下文另外问一个问题，不打断主对话。
+- **子代理**：在概览里查看子代理，进入完整聊天页，单独或一键停止。
 
-### Input
-- Camera, photo and file attachments; `@`-mention plugins.
-- `/` slash menu: Antigravity's built-in commands (such as `/plan` and `/goal`) plus skills and rules exactly as in the PC's Customizations, with icons from their plugin.
-- Voice input (using Antigravity's own speech recognition) and **live voice conversations** with Antigravity.
-- Messages sent while the agent is running are queued and go out when the current turn ends.
+### 输入
+- 相机、相册、文件附件；`@` 提及插件。
+- `/` 斜杠菜单：Antigravity 自带的指令（如 `/plan`、`/goal`），加上和电脑端 Customizations 一致的技能与规则；图标跟随所属插件。
+- 语音输入（使用 Antigravity 自己的语音识别），以及和 Antigravity **实时语音通话**。
+- agent 运行时发的消息会排队，等这一轮结束后发出。
 
-### Models and permissions
-- Switch model (including Orchestrator combos), thinking level and permission preset, kept in sync with the PC both ways.
-- A ring next to the input shows how much of your quota is used; tap it for usage per model group.
+### 模型与权限
+- 切换模型（包括 Orchestrator 组合）和思考强度、切换权限预设，和电脑端双向同步。
+- 输入框旁的圆环显示当前额度用了多少，点开查看各模型组的用量。
 
-### Sidebar and management
-- Same layout as the PC: Pinned, Projects and Conversations, each collapsible.
-- Pinned order (including a custom order) and unread state sync with the PC both ways.
-- **Projects**: create, rename and delete; project settings cover folders, permission preset and rules, sandbox mode, skills, plugins and customization token usage.
-- **Automations** (scheduled tasks): create, edit, run now and view run history.
-- Archive (with undo), rename, mark unread, group and filter by status.
-- **Customizations**: plugin marketplace, installed plugins, skills, rules and MCP servers (with per-tool toggles).
+### 侧边栏与管理
+- 布局和电脑端一致：置顶会话、项目、会话三个区，可折叠。
+- 置顶排序（含自定义顺序）和未读状态与电脑双向同步。
+- **项目**：新建、改名、删除；项目设置包括文件夹、权限预设与规则、沙盒模式、技能库、插件、自定义扩展 Token 占用。
+- **自动化**（定时任务）：新建、编辑、立即运行、查看运行记录。
+- 归档（可撤销）、重命名、标记未读、分组、按状态筛选。
+- **自定义扩展**：插件市场、已安装插件、技能、规则、MCP 服务（可逐个开关工具）。
 
-### Built-in browser
-- Tabs in a card grid; swipe a card to close it (with undo); long-press a tab to copy its URL, share, pin, mute the site, close other tabs and more.
-- Type a URL to open it; anything else is searched with your chosen engine (Google, Bing, Baidu, DuckDuckGo, Yahoo, Yandex).
-- Translate pages into the app's language; browse through the PC's network or the phone's own.
-- Copy over the tabs open in Antigravity on the PC in one go.
+### 内置浏览器
+- 多标签页：卡片式切换、左右滑动关闭（可撤销）；长按标签页可复制网址、分享、固定、静音网站、关闭其他标签页等。
+- 地址栏输入网址直接打开，其他内容用所选搜索引擎搜索（Google、Bing、百度、DuckDuckGo、Yahoo、Yandex）。
+- 网页可翻译成当前界面语言；可选择走电脑的网络还是手机自己的网络。
+- 可一次性把电脑上 Antigravity 打开的标签页复制过来。
 
-### PC live view
-- Watch Antigravity's browser on the PC as a continuous video stream with four quality levels, and control it with a virtual mouse.
+### 电脑实况
+- 以连续视频流查看电脑上 Antigravity 的浏览器，四档画质可选，用虚拟鼠标操控。
 
-### More
-- **Notifications** when the agent finishes or needs your approval, each with its own switch.
-- **Appearance**: a Claude-style default theme, plus Material You and Miuix; custom accent color; import your own font.
-- **Auto update**: the app checks for new versions on launch and installs them in one tap; the PC service updates from its pairing page.
-- **11 languages**: 简体中文, 繁體中文（台灣）, 繁體中文（香港）, 日本語, English, 한국어, Español, Français, Deutsch, Русский, Português.
+### 其他
+- **通知**：agent 完成或需要你确认时推送，可分别开关。
+- **外观**：默认 Claude 风格，也可选 Material You、Miuix；自定义强调色；可导入字体。
+- **自动更新**：App 启动时检查新版本，一键下载安装；电脑端可在配对页一键升级。
+- **11 种语言**：简体中文、繁體中文（台灣）、繁體中文（香港）、日本語、English、한국어、Español、Français、Deutsch、Русский、Português。
 
-## Requirements
+## 需要什么
 
-- Windows 10/11 with Antigravity installed and running.
-- Android 10 or later.
-- Tailscale on both the PC and the phone, signed in to the same account.
+- Windows 10/11，已安装并打开 Antigravity。
+- Android 10 或更高版本。
+- 电脑和手机都装好 Tailscale，并登录同一个账号。
 
-## Install
+## 安装
 
-1. Download `AGRemote-PC.zip` from [Releases](../../releases), unzip it and double-click `install.cmd`.
-   - It installs to `%LOCALAPPDATA%\AGRemote`, with no admin rights needed.
-   - It asks for elevation once, only to add a firewall rule that admits Tailscale addresses.
-   - Node.js is bundled; you don't need to install it.
-2. The pairing page opens when setup finishes. Open it again later from "AG Remote" in the Start menu or on the desktop.
-3. Install `AGRemote.apk` on the phone, either from Releases or from the download link shown on the pairing page.
-4. Open the app and enter the PC address and the 6-digit pairing code shown on the pairing page.
+1. 从 [Releases](../../releases) 下载 `AGRemote-PC.zip`，解压后双击 `install.cmd`。
+   - 会安装到 `%LOCALAPPDATA%\AGRemote`，不需要管理员权限。
+   - 只为添加防火墙规则弹一次授权，规则只放行 Tailscale 地址。
+   - 自带 Node.js，不用另外安装。
+2. 安装完会自动打开配对页。以后可以从开始菜单或桌面上的“AG Remote”打开。
+3. 手机安装 `AGRemote.apk`。可以从 Releases 下载，也可以用手机浏览器打开配对页上显示的下载链接。
+4. 打开 App，填入配对页上的电脑地址和 6 位配对码。
 
-**Updating**: the app tells you when a new version is out; for the PC service, click "Check for updates" on the pairing page.
+**更新**：App 有新版本时会自动提示；电脑端在配对页点“检查更新”即可一键升级。
 
-**Uninstalling**: run `%LOCALAPPDATA%\AGRemote\uninstall.cmd`. Add `-Purge` to also delete the pairing data.
+**卸载**：运行 `%LOCALAPPDATA%\AGRemote\uninstall.cmd`。加上 `-Purge` 会连配对数据一起删除。
 
-## Security model
+## 安全设计
 
-- **Who can connect**: the service only accepts connections from localhost and Tailscale addresses (`100.64.0.0/10`). A phone first exchanges the pairing code for a token, and every request after that must carry it.
-- **Pairing page**: it only opens on the PC itself. Requests are checked for a loopback source and a localhost `Host` header (against DNS rebinding); changes also require a custom header and a same-origin `Origin` (against CSRF).
-- **Web proxy** (used when the built-in browser goes through the PC's network): only paired devices can use it (addresses that recently made an authenticated request), and it can't be used to reach the service itself.
-- **Antigravity's CSRF token**: the PC service reads this token from the file Antigravity writes locally, `~/.gemini/antigravity/daemon/hub_<port>.json` (older versions: from the process's command line), to call its local API. This all happens on the PC.
+- **谁能连**：服务只接受本机和 Tailscale 地址（`100.64.0.0/10`）的连接；手机必须先用配对码换取令牌，之后每个请求都要带上。
+- **配对页**：只能在电脑本机打开。会检查来源地址和 Host（防 DNS 重绑定），修改操作还要求自定义请求头和同源 Origin（防跨站请求）。
+- **网页代理**（内置浏览器走电脑网络时用）：只给已配对的设备使用（最近带令牌访问过的地址），不能借道访问服务自己。
+- **读取 Antigravity 的 CSRF 令牌**：电脑端服务从 Antigravity 在本机写下的 `~/.gemini/antigravity/daemon/hub_<端口>.json` 读出这个令牌（旧版本则从进程启动参数读），用来调用它的本地接口。整个过程只在本机进行。
 
-## Troubleshooting
+## 常见问题
 
-- **The app can't connect, or the phone can't open `http://100.x.x.x:5100/dl`**: if another proxy or VPN app is running on the phone, it may be routing Tailscale addresses away. Add a direct rule for `100.64.0.0/10` in that app.
-- **The pairing page says it can't reach Antigravity**: make sure Antigravity is open on the PC. The page shows the reason and lets you copy diagnostics (with sensitive data removed).
-- **No notifications**: allow notifications for AG Remote in system settings, set its battery usage to unrestricted and allow it to auto-start.
+- **App 连不上电脑，或手机打不开 `http://100.x.x.x:5100/dl`**：如果手机上还开着别的代理或 VPN 类 App，它可能把 Tailscale 地址也转发走了。在那个 App 里给 `100.64.0.0/10` 加一条直连规则。
+- **配对页显示“没连上 Antigravity”**：确认电脑上的 Antigravity 已经打开；配对页会显示具体原因，并可复制诊断信息（已去掉敏感内容）。
+- **收不到通知**：在系统设置里允许 AG Remote 的通知，并把它的省电策略设为“无限制”、允许自启动。
 
-## Build from source
+## 从源码构建
 
-| Part | Command | Notes |
+| 部分 | 命令 | 说明 |
 |---|---|---|
-| Android app | `android/build.sh` | Needs JDK 17+ and Gradle 9. Point `SIGN_PROPS` at your signing config (see `android/app/build.gradle`); without one, the debug key is used. |
-| PC package | `tools/build-pc-package.ps1` | Needs Node.js 22.13+. The control helper `wincap.exe` is compiled with the .NET Framework compiler built into Windows. |
-| Icon | `tools/make-icon.ps1` | Renders `app.ico` from `bridge/app-icon.svg`, the same artwork as the Android icon. |
+| 安卓 App | `android/build.sh` | 需要 JDK 17+ 和 Gradle 9。签名配置通过环境变量 `SIGN_PROPS` 指定（见 `android/app/build.gradle`）；没有配置时用 debug 密钥签名。 |
+| 电脑端安装包 | `tools/build-pc-package.ps1` | 需要 Node.js 22.13+；控制组件 `wincap.exe` 用 Windows 自带的 .NET Framework 编译器生成。 |
+| 图标 | `tools/make-icon.ps1` | 由 `bridge/app-icon.svg` 生成 `app.ico`，和安卓图标同一份图形。 |
 
-## Credits
+## 致谢
 
-Led by GXGLoveYoimiya, written with help from Claude (Anthropic) and Gemini (Google, via Antigravity; credited on GitHub as `gemini-code-assist[bot]`).
+本项目由 GXGLoveYoimiya 主导，代码在 Claude（Anthropic）和 Gemini（Google，通过 Antigravity，GitHub 上以 `gemini-code-assist[bot]` 署名）的协助下完成。
 
-## License
+## 许可证
 
 [GPL-3.0](LICENSE)
