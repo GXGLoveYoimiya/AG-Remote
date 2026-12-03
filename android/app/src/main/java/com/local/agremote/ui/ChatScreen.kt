@@ -365,7 +365,7 @@ fun ChatScreen(
                 empty -> Column(Modifier.align(Alignment.Center).padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     // App 自己的图标（和桌面图标、语音模式里的一样）
-                    Image(painterResource(com.local.agremote.R.drawable.ic_fg), null, Modifier.size(84.dp))
+                    Image(painterResource(com.local.agremote.R.drawable.ic_fg), null, Modifier.size(84.dp).graphicsLayer { scaleX = 1.7f; scaleY = 1.7f }) // 图标画布四周留白多，放大显示
                     Spacer(Modifier.size(16.dp))
                     if (newProjName.isBlank()) Text(
                         greeting(account?.name),
@@ -1096,7 +1096,7 @@ private fun StepItem(
             onRevert = onRevert,
         )
         step.kind == "assistant" -> AnswerBody(vm, step)
-        step.kind == "error" -> ErrorCard(step.text)
+        step.kind == "error" -> ErrorCard(step.text, step.errorReason, step.actionUrl)
         else -> ToolRow(chatId, step, onOpenSubagent)
     }
 }
@@ -2185,12 +2185,31 @@ internal fun shortPath(s: String): String {
 }
 
 @Composable
-private fun ErrorCard(text: String) {
+private fun ErrorCard(text: String, reason: String = "", actionUrl: String = "") {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val verify = reason == "VALIDATION_REQUIRED"
     Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp)) {
             Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer)
             Spacer(Modifier.width(10.dp))
-            SelectionContainer { Text(text, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (verify) {
+                    Text(tr("需要验证 Google 账号"), color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Google 要求重新验证你的账号，验证完成前 agent 无法回复。点下面的按钮，用 Antigravity 登录的那个 Google 账号完成验证，然后重新发送消息即可。"),
+                        color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    SelectionContainer { Text(text, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium) }
+                }
+                if (actionUrl.isNotBlank()) Button(
+                    onClick = {
+                        // 用系统浏览器打开：Google 不允许在 App 内嵌网页里登录
+                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(actionUrl))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                ) { Text(if (verify) tr("去验证") else tr("打开网页")) }
+            }
         }
     }
 }

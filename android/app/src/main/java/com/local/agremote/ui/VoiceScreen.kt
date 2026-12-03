@@ -1,5 +1,6 @@
 package com.local.agremote.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -212,7 +213,7 @@ fun VoiceCallScreen(vm: AppViewModel, call: VoiceCall) {
                         // 开场：图标 + 问候；连接中略带模糊
                         Column(Modifier.align(Alignment.Center).padding(bottom = 60.dp).then(if (connecting) Modifier.blur(3.dp) else Modifier),
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Image(painterResource(R.drawable.ic_fg), null, Modifier.size(96.dp))
+                            Image(painterResource(R.drawable.ic_fg), null, Modifier.size(96.dp).graphicsLayer { scaleX = 1.6f; scaleY = 1.6f }) // 图标画布四周留白多，放大显示
                             val name = account?.name?.takeIf { it.isNotBlank() }
                             Text(when {
                                 phase == VoiceCall.Phase.Failed -> err?.let { tr(it) } ?: tr("语音通话失败")

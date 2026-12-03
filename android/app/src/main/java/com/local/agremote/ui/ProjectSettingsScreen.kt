@@ -286,6 +286,37 @@ fun ProjectSettingsScreen(vm: AppViewModel, projectId: String, onBack: () -> Uni
                         }
                     }
                     CardDivider(indent = false)
+                    // 沙盒模式：这个项目里 agent 运行的终端命令是否放进隔离环境（同电脑端项目设置的 Enable sandbox mode）
+                    run {
+                        val sbAvail by vm.sandboxAvailable.collectAsState()
+                        val cur = when (d.sandboxMode) { true -> "on"; false -> "off"; else -> "inherit" }
+                        val label = mapOf("inherit" to tr("继承全局设置"), "on" to tr("已开启"), "off" to tr("已关闭"))
+                        var sbMenu by remember { mutableStateOf(false) }
+                        Box(Modifier.fillMaxWidth()) {
+                            ListRow(
+                                title = tr("沙盒模式"),
+                                desc = if (sbAvail) tr("开启后，agent 在这个项目里运行的终端命令会放在隔离环境中执行，只能访问项目文件夹，碰不到电脑上的其他文件和系统设置，可防止误删文件或改坏系统。")
+                                       else tr("当前电脑环境不支持终端沙盒"),
+                                value = if (sbAvail) label[cur] else tr("已关闭"),
+                                end = RowEnd.None,
+                                titleColor = if (sbAvail) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                trailing = { if (sbAvail) Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                onClick = if (sbAvail) ({ sbMenu = true }) else null,
+                            )
+                            Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp)) {
+                                DropdownMenu(sbMenu, { sbMenu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
+                                    listOf("inherit", "on", "off").forEach { k ->
+                                        DropdownMenuItem(
+                                            text = { Text(label[k]!!) },
+                                            trailingIcon = { if (cur == k) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = iconInk()) },
+                                            onClick = { sbMenu = false; vm.updateProjectSettings(d.id, sandboxMode = k) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    CardDivider(indent = false)
                     PermOpenRow(tr("文件访问规则"), tr("配置允许或拒绝读写的文件与目录"), fileCount) { editingCat = GrantCategory.FILE }
                     CardDivider(indent = false)
                     PermOpenRow(tr("网络访问规则"), tr("配置允许或拒绝读取的网址与域名"), netCount) { editingCat = GrantCategory.NETWORK }

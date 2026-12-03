@@ -553,6 +553,14 @@ function normalizeStep(step, index) {
   } else if (type === 'error_message') {
     out.kind = 'error';
     out.text = p.error?.userErrorMessage || p.error?.shortError || p.error?.message || findDeep(p.error, /message|error/i) || '出错了';
+    // 错误详情里的原因代码和处理链接（如 VALIDATION_REQUIRED + validation_url：Google 要求重新验证账号）
+    try {
+      const det = JSON.parse(p.error?.details || '{}')?.error?.details || [];
+      const info = det.find(x => String(x?.['@type'] || '').endsWith('ErrorInfo'));
+      if (info?.reason) out.errorReason = String(info.reason);
+      const url = info?.metadata?.validation_url || det.find(x => String(x?.['@type'] || '').endsWith('Help'))?.links?.[0]?.url;
+      if (url && /^https:\/\/[\w.-]*google\.com\//.test(url)) out.actionUrl = url;
+    } catch {}
     if (p.shouldShowUser === false) out.kind = 'hidden';
   } else if (type === 'notify_user') {
     out.kind = 'assistant';
@@ -1279,6 +1287,13 @@ async function updateProjectSettings(pid, b) {
     } else {
       st.permissionPreset = b.permissionPreset;
     }
+    full.settings = st;
+  }
+  // 项目自己的沙盒：'inherit' = 继承全局（删掉这一项），true/false = 开/关（同电脑端项目设置的 Enable sandbox mode）
+  if ('sandboxMode' in b) {
+    const st = { ...(full.settings || {}) };
+    if (b.sandboxMode === true || b.sandboxMode === false) st.sandboxMode = b.sandboxMode;
+    else delete st.sandboxMode;
     full.settings = st;
   }
   if (b.grants && typeof b.grants === 'object') {

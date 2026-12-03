@@ -497,9 +497,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         folders: List<String>? = null,
         permissionPreset: String? = null,
         grants: ProjectGrants? = null,
+        sandboxMode: String? = null,
     ) {
         viewModelScope.launch {
-            runCatching { api.updateProjectSettings(id, name, folders, permissionPreset, grants) }
+            runCatching { api.updateProjectSettings(id, name, folders, permissionPreset, grants, sandboxMode) }
                 .onSuccess {
                     _projectDetail.value = it
                     refreshProjects()

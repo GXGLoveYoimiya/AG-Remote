@@ -318,6 +318,9 @@ data class Step(
     val deletions: Int = 0,
     val plan: List<PlanStep> = emptyList(),
     val subagentId: String = "",
+    /** 出错步骤：原因代码（如 VALIDATION_REQUIRED）和要用户去处理的链接 */
+    val errorReason: String = "",
+    val actionUrl: String = "",
 )
 
 class ApiException(val code: Int, message: String) : IOException(message)
@@ -923,8 +926,10 @@ class Api(private val prefs: Prefs) {
         folders: List<String>? = null,
         permissionPreset: String? = null,
         grants: ProjectGrants? = null,
+        sandboxMode: String? = null, // inherit / on / off
     ): ProjectDetail {
         val b = JSONObject()
+        when (sandboxMode) { "on" -> b.put("sandboxMode", true); "off" -> b.put("sandboxMode", false); "inherit" -> b.put("sandboxMode", "inherit") }
         name?.let { b.put("name", it) }
         folders?.let { f -> b.put("folders", JSONArray().also { a -> f.forEach { a.put(it) } }) }
         permissionPreset?.let { b.put("permissionPreset", it) }
@@ -1282,6 +1287,8 @@ class Api(private val prefs: Prefs) {
                 }
             },
             subagentId = o.optString("subagentId"),
+            errorReason = o.optString("errorReason"),
+            actionUrl = o.optString("actionUrl"),
         )
     }
 }
