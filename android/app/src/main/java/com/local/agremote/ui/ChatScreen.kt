@@ -2753,7 +2753,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             ) {
               Column {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (triggerChar == '/') tr("斜杠指令") else tr("提及"), Modifier.weight(1f),
+                    Text(if (triggerChar == '/') tr("操作") else tr("提及"), Modifier.weight(1f),
                         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     androidx.compose.material3.TextButton(onClick = { hintTr = !hintTr }) {
                         Icon(Icons.Rounded.Translate, null, Modifier.size(16.dp))

@@ -397,7 +397,12 @@ fun AgAppTheme(cfg: ThemeConfig, content: @Composable () -> Unit) {
         }
     }
     CompositionLocalProvider(LocalAccent provides accentColor, LocalAppTypeface provides typeface, LocalIsMaterialYou provides (cfg.style == "material")) {
-        MaterialTheme(colorScheme = scheme, content = content, typography = typography, shapes = androidx.compose.material3.Shapes(
+        // 选中文字时下方的拖动手柄（水滴）和选区底色跟随主题色；光标颜色由各输入框自己定，不受影响
+        val handle = if (accentColor != Color.Unspecified) accentColor else scheme.primary
+        val selColors = androidx.compose.foundation.text.selection.TextSelectionColors(handleColor = handle, backgroundColor = handle.copy(alpha = 0.35f))
+        MaterialTheme(colorScheme = scheme, content = {
+            CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selColors, content = content)
+        }, typography = typography, shapes = androidx.compose.material3.Shapes(
             extraSmall = RoundedCornerShape(14.dp), // 输入框、菜单、提示条
             small = RoundedCornerShape(50),         // 选项按钮（FilterChip / AssistChip）做成胶囊
         ))
