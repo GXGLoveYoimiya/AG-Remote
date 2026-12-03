@@ -365,7 +365,7 @@ fun ChatScreen(
                 empty -> Column(Modifier.align(Alignment.Center).padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     // App 自己的图标（和桌面图标、语音模式里的一样）
-                    Image(painterResource(com.local.agremote.R.drawable.ic_fg), null, Modifier.size(84.dp).graphicsLayer { scaleX = 1.7f; scaleY = 1.7f }) // 图标画布四周留白多，放大显示
+                    Image(painterResource(com.local.agremote.R.drawable.ic_fg), null, Modifier.size(84.dp).graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }) // 图标画布四周留白多，放大显示
                     Spacer(Modifier.size(16.dp))
                     if (newProjName.isBlank()) Text(
                         greeting(account?.name),
