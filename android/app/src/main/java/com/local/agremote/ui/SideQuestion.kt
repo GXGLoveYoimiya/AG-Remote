@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -101,10 +102,21 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             // 以前的侧问 + 新建
             LazyRow(Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 item(key = "new") {
-                    FilterChip(selected = current == null, onClick = { current = null; input = "" },
-                        leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) }, label = { Text(tr("新的侧问")) })
+                    val selNew = current == null
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selNew) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                        border = if (selNew) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { current = null; input = "" }),
+                    ) {
+                        Row(Modifier.padding(start = 8.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Add, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(tr("新的侧问"), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
                 items(sides, key = { it.id }) { q ->
                     var menu by remember { mutableStateOf(false) }
