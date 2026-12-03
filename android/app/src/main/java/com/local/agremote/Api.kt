@@ -78,7 +78,8 @@ data class OverviewData(
     val contextUsage: ContextUsage? = null,
 )
 
-data class BrowserTab(val id: String, val url: String, val title: String, val favicon: String, val cid: String, val convTitle: String)
+/** pinned：手机浏览器里固定的标签页（排在最前，不能滑动关闭） */
+data class BrowserTab(val id: String, val url: String, val title: String, val favicon: String, val cid: String, val convTitle: String, val pinned: Boolean = false)
 
 data class BrowserTabsData(val activeTabId: String = "", val tabs: List<BrowserTab> = emptyList(), val otherTabs: List<BrowserTab> = emptyList())
 

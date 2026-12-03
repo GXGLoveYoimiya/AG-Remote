@@ -1424,14 +1424,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadBrowserTabs(): Triple<List<BrowserTab>, String, String> = runCatching {
         val o = JSONObject(prefs.browserTabs)
         val a = o.optJSONArray("tabs") ?: JSONArray()
-        val tabs = (0 until a.length()).map { i -> a.getJSONObject(i).let { BrowserTab(it.optString("id"), it.optString("url"), it.optString("title"), "", "", "") } }
+        val tabs = (0 until a.length()).map { i -> a.getJSONObject(i).let { BrowserTab(it.optString("id"), it.optString("url"), it.optString("title"), "", "", "", it.optBoolean("pinned")) } }
             .filter { it.id.isNotBlank() } // 网址为空的是主页标签
         Triple(tabs, o.optString("active"), o.optString("mode", "live"))
     }.getOrDefault(Triple(emptyList(), "", "live"))
 
     fun saveBrowserTabs(tabs: List<BrowserTab>, active: String, mode: String) {
         val a = JSONArray()
-        tabs.forEach { a.put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title)) }
+        tabs.forEach { a.put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title).put("pinned", it.pinned)) }
         prefs.browserTabs = JSONObject().put("tabs", a).put("active", active).put("mode", mode).toString()
     }
 

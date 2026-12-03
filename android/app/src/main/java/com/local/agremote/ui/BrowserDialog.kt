@@ -1,5 +1,8 @@
 package com.local.agremote.ui
 
+import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.FileCopy
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -545,6 +548,23 @@ fun BrowserDialog(
         else if (closingCurrent) switchToTab(next.last())
     }
 
+    /** 关闭其他标签页：只留这一个和固定的，可以撤销 */
+    fun handleCloseOthers(t: BrowserTab) {
+        val before = localTabs
+        val keep = localTabs.filter { it.id == t.id || it.pinned }
+        if (keep.size == before.size) return
+        localTabs = keep
+        if (keep.none { it.id == activeTabId }) switchToTab(t)
+        scope.launch {
+            tabUndoHost.currentSnackbarData?.dismiss()
+            val r = tabUndoHost.showSnackbar(closedMsg, actionLabel = undoLabel, duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                // 放回关掉的，期间新开的标签页接在后面
+                localTabs = before + localTabs.filter { x -> before.none { it.id == x.id } }
+            }
+        }
+    }
+
     // “同步电脑标签页”：把电脑上 Antigravity 打开的网页复制一份到手机（之后各管各的，不再自动同步）
     var importPcTabs by remember { mutableStateOf(false) }
     LaunchedEffect(pcData, importPcTabs, pcLoading) { // 加载完（pcLoading 变回 false）也要再跑一次，不然点了同步没反应
@@ -910,6 +930,23 @@ fun BrowserDialog(
                             onSelect = { tab -> showTabs = false; if (tab.id != activeTabId) switchToTab(tab) },
                             onClose = { tab -> thumbs.remove(tab.id); handleCloseTab(tab) },
                             onDismiss = { showTabs = false },
+                            onDuplicate = { tab ->
+                                val i = localTabs.indexOfFirst { it.id == tab.id }
+                                val copy = tab.copy(id = "local-${System.currentTimeMillis()}", pinned = false)
+                                localTabs = localTabs.toMutableList().apply { add((i + 1).coerceIn(0, size), copy) }.sortedByDescending { it.pinned }
+                                thumbs[tab.id]?.let { thumbs[copy.id] = it }
+                            },
+                            onPin = { tab ->
+                                localTabs = localTabs.map { if (it.id == tab.id) it.copy(pinned = !it.pinned) else it }.sortedByDescending { it.pinned }
+                            },
+                            onCloseOthers = { tab -> handleCloseOthers(tab) },
+                            onCopyUrl = { tab -> vm.copy(tab.url, "已复制网址") },
+                            onShare = { tab ->
+                                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(android.content.Intent.EXTRA_TEXT, tab.url)
+                                runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
+                            },
+                            onExternal = { tab -> openWebLink(ctx, tab.url) },
                         )
 
                         Box(Modifier.weight(if (showTabs) 0.0001f else 1f).fillMaxWidth().clipToBounds().background(surfaceColor)) {
@@ -2420,6 +2457,8 @@ private fun RoundAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 private fun ColumnScope.TabSwitcher(
     tabs: List<BrowserTab>, activeId: String, thumbs: Map<String, Bitmap>,
     onNew: () -> Unit, onSelect: (BrowserTab) -> Unit, onClose: (BrowserTab) -> Unit, onDismiss: () -> Unit,
+    onDuplicate: (BrowserTab) -> Unit, onPin: (BrowserTab) -> Unit, onCloseOthers: (BrowserTab) -> Unit,
+    onCopyUrl: (BrowserTab) -> Unit, onShare: (BrowserTab) -> Unit, onExternal: (BrowserTab) -> Unit,
 ) {
     Column(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2446,14 +2485,22 @@ private fun ColumnScope.TabSwitcher(
                 val dx = remember(tab.id) { androidx.compose.animation.core.Animatable(0f) }
                 val swipeScope = rememberCoroutineScope()
                 var cardW by remember { mutableIntStateOf(1) }
-                Surface(onClick = { onSelect(tab) }, shape = RoundedCornerShape(20.dp), color = sheetCardColor(),
+                var menu by remember(tab.id) { mutableStateOf(false) }
+                val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                Box {
+                Surface(shape = RoundedCornerShape(20.dp), color = sheetCardColor(),
                     border = BorderStroke(if (cur) 2.dp else 1.dp, if (cur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.onSizeChanged { cardW = it.width.coerceAtLeast(1) }
                         .graphicsLayer {
                             translationX = dx.value
                             alpha = (1f - kotlin.math.abs(dx.value) / cardW).coerceIn(0.2f, 1f)
                         }
-                        .pointerInput(tab.id) {
+                        .clip(RoundedCornerShape(20.dp))
+                        .combinedClickable(onClick = { onSelect(tab) }, onLongClick = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true
+                        })
+                        .pointerInput(tab.id, tab.pinned) {
+                            if (tab.pinned) return@pointerInput // 固定的标签页不能滑动关闭
                             detectHorizontalDragGestures(
                                 onDragEnd = {
                                     swipeScope.launch {
@@ -2468,7 +2515,8 @@ private fun ColumnScope.TabSwitcher(
                         }) {
                     Column {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Language, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(if (tab.pinned) Icons.Rounded.PushPin else Icons.Rounded.Language, null, Modifier.size(16.dp),
+                                tint = if (tab.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(6.dp))
                             Text(if (tab.url.isBlank()) tr("新标签页") else tab.title.ifBlank { tab.url }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2488,6 +2536,26 @@ private fun ColumnScope.TabSwitcher(
                                 maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
+                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
+                    val hasUrl = tab.url.isNotBlank()
+                    if (hasUrl) {
+                        DropdownMenuItem(text = { Text(tr("复制网址")) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                            onClick = { menu = false; onCopyUrl(tab) })
+                        DropdownMenuItem(text = { Text(tr("分享")) }, leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                            onClick = { menu = false; onShare(tab) })
+                        DropdownMenuItem(text = { Text(tr("在外部浏览器打开")) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
+                            onClick = { menu = false; onExternal(tab) })
+                    }
+                    DropdownMenuItem(text = { Text(tr("复制标签页")) }, leadingIcon = { Icon(Icons.Rounded.FileCopy, null) },
+                        onClick = { menu = false; onDuplicate(tab) })
+                    DropdownMenuItem(text = { Text(if (tab.pinned) tr("取消固定") else tr("固定标签页")) }, leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
+                        onClick = { menu = false; onPin(tab) })
+                    if (tabs.size > 1) DropdownMenuItem(text = { Text(tr("关闭其他标签页")) }, leadingIcon = { Icon(Icons.Rounded.ClearAll, null) },
+                        onClick = { menu = false; onCloseOthers(tab) })
+                    DropdownMenuItem(text = { Text(tr("关闭标签页")) }, leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                        onClick = { menu = false; onClose(tab) })
+                }
                 }
             }
         }
