@@ -2678,9 +2678,9 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         }
                     }
                 } else {
+                    // 只按名字（和所属插件名）搜，不搜说明：说明里碰巧有这个词的不相干技能不会冒出来
                     slashSkills.filter { sk ->
-                        sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery) ||
-                            sk.pluginName.lowercase().contains(triggerQuery)
+                        sk.name.lowercase().contains(triggerQuery) || sk.pluginName.lowercase().contains(triggerQuery)
                     }.forEach { add(skillHint(it)) }
                     rules.filter { r -> r.name.lowercase().contains(triggerQuery) || r.pluginName.lowercase().contains(triggerQuery) }
                         .forEach { add(ruleHint(it)) }
