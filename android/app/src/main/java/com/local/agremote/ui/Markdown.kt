@@ -828,6 +828,8 @@ private class InlineMathSpan(theme: io.noties.markwon.core.MarkwonTheme, private
     }
 
     override fun getSize(paint: android.graphics.Paint, text: CharSequence?, start: Int, end: Int, fm: android.graphics.Paint.FontMetricsInt?): Int {
+        // 公式图片要先知道一行有多宽才会定下尺寸（原来的 span 在 draw 里做这一步，这里替换掉了，得自己做）
+        maxWidth().takeIf { it > 0 }?.let { d.initWithKnownDimensions(it, paint.textSize) }
         if (!d.hasResult()) return (paint.measureText(text, start, end) + 0.5f).toInt()
         val b = d.bounds
         val k = scale()
@@ -845,6 +847,7 @@ private class InlineMathSpan(theme: io.noties.markwon.core.MarkwonTheme, private
 
     override fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float,
                       top: Int, y: Int, bottom: Int, paint: android.graphics.Paint) {
+        d.initWithKnownDimensions(maxWidth().takeIf { it > 0 } ?: canvas.width, paint.textSize)
         if (!d.hasResult()) return
         val p = paint.fontMetricsInt
         val center = y + (p.ascent + p.descent) / 2f
