@@ -1,5 +1,6 @@
 package com.local.agremote.ui
 
+import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
@@ -602,6 +603,7 @@ fun ConvActionMenus(
     showNewChat: Boolean = false,
     onCommandPalette: (() -> Unit)? = null,
     onOverview: (() -> Unit)? = null,
+    onSideQuestion: (() -> Unit)? = null,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
 ) {
@@ -639,6 +641,9 @@ fun ConvActionMenus(
                                 onClick = { onDismiss(); onCommandPalette() })
                             if (onOverview != null) DropdownMenuItem(text = { Text(tr("概览")) }, leadingIcon = { Icon(Icons.Rounded.SpaceDashboard, null) },
                                 onClick = { onDismiss(); onOverview() })
+                            // 侧问：在旁边问点别的，不打断主对话（同电脑端 Side Question）
+                            if (onSideQuestion != null) DropdownMenuItem(text = { Text(tr("侧问")) }, leadingIcon = { Icon(Icons.Rounded.QuestionAnswer, null) },
+                                onClick = { onDismiss(); onSideQuestion() })
                             HorizontalDivider()
                         }
                         DropdownMenuItem(text = { Text(tr("重命名")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },

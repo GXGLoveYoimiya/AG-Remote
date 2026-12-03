@@ -159,6 +159,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val pendingDraft = _pendingDraft.asStateFlow()
     fun insertDraft(text: String) { _pendingDraft.value = text }
 
+    // ---------- 侧问 ----------
+    suspend fun sideQuestions(parentId: String): List<SideQuestion> = runCatching { api.sideQuestions(parentId) }.getOrDefault(emptyList())
+    suspend fun askSide(parentId: String, text: String, sideId: String?): String? =
+        runCatching { api.askSide(parentId, text, _selected.value, sideId) }.onFailure { _toast.tryEmit("侧问发送失败：" + err(it)) }.getOrNull()
+    /** 侧问里的对话（只取你问的和它答的） */
+    suspend fun sideSteps(sideId: String): Pair<List<Step>, Boolean>? = runCatching {
+        val d = api.conversation(sideId, 0)
+        d.steps.filter { it.kind == "user" || it.kind == "assistant" || it.kind == "error" } to (d.conv?.status in setOf("running", "queued"))
+    }.getOrNull()
+
     /** 点通知打开对话时，界面要从设置等二级页面回到对话页 */
     private val _goChat = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val goChat = _goChat.asSharedFlow()

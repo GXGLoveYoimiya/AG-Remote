@@ -856,10 +856,56 @@ async function listConversations() {
   const map = new Map();
   // 先铺磁盘上的全部历史会话，再用内存中实时会话覆盖（内存态有最新运行状态与待确认状态）
   for (const c of listDiskConversations()) map.set(c.id, c);
+  const sideIds = new Set();
   for (const [id, s] of Object.entries(r.trajectorySummaries || {})) {
+    if (s.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION') { sideIds.add(id); continue; }
+    for (const x of s.annotations?.sideQuestionCascadeIds || []) sideIds.add(x);
     map.set(id, formatTrajectorySummary(id, s));
   }
+  for (const x of sideIds) map.delete(x); // 侧问属于主对话，不单独出现在对话列表（同电脑端）
   return [...map.values()].sort((a, b) => (b.pinned - a.pinned) || b.updated.localeCompare(a.updated));
+}
+
+/**
+ * 侧问（同电脑端 Antigravity 的 Side Question）：以主对话为底新开一个“侧问”轨迹，带着主对话的上下文回答，
+ * 不打断主对话、也不进主对话的上下文。sideId 有值时是在这个侧问里接着问。侧问只回答问题，不调用工具。
+ */
+async function askSideQuestion(parentId, b) {
+  const text = String(b.text || '').trim();
+  if (!text) throw Object.assign(new Error('问题不能为空'), { status: 400 });
+  let sid = String(b.sideId || '');
+  if (!sid) {
+    const r = await rpc('StartCascade', { source: 'CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT', trajectoryType: 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION',
+      baseTrajectoryIdentifier: { cascadeId: parentId } });
+    sid = r.cascadeId;
+    if (!sid) throw new Error('侧问创建失败');
+  }
+  let baseCfg = lastUserConfigByConv.get(parentId);
+  if (!baseCfg) {
+    try {
+      const r = await rpc('GetCascadeTrajectorySteps', { cascadeId: parentId }, 30000);
+      baseCfg = [...(r.steps || [])].reverse().find(s => s.userInput?.userConfig)?.userInput?.userConfig;
+    } catch {}
+  }
+  const cfg = structuredClone(baseCfg || {});
+  const pc = { ...(cfg.plannerConfig || {}) };
+  if (b.model) { const pair = await resolveOrchestratorPair(b.model); pc.planModel = pair ? pair.planModel : b.model; }
+  delete pc.planExecuteConfig;
+  pc.toolConfig = { ...(pc.toolConfig || {}), forceDisableToolCalling: true };
+  cfg.plannerConfig = pc;
+  await rpc('SendUserCascadeMessage', { cascadeId: sid, items: [{ text }], cascadeConfig: cfg }, 60000);
+  return { sideId: sid };
+}
+
+/** 主对话下的侧问列表（电脑端记在主对话的注解里：sideQuestionCascadeIds + sideQuestionTitles） */
+async function listSideQuestions(parentId) {
+  const all = (await rpc('GetAllCascadeTrajectories', {})).trajectorySummaries || {};
+  const a = all[parentId]?.annotations || {};
+  const titles = a.sideQuestionTitles || {};
+  return (a.sideQuestionCascadeIds || []).filter(id => all[id]).map(id => ({
+    id, title: titles[id] || all[id]?.summary || '', updated: all[id]?.lastModifiedTime || '',
+    running: /RUNNING/.test(all[id]?.status || ''),
+  })).reverse();
 }
 
 async function getConversationMeta(id) {
@@ -3348,6 +3394,8 @@ async function dl(){
         // 停止子代理时连它的后台任务一起停（同电脑端 Antigravity 的 “Stop subagent”）
         if (action === 'cancel') { await cancel(id, /[?&]kill=1/.test(req.url || '')); return send(res, 200, { ok: true }); }
         // 一键停止整棵对话树（含全部子代理，同电脑端 “Stop All Subagents”）
+        if (action === 'side' && req.method === 'POST') return send(res, 200, await askSideQuestion(id, b));
+        if (action === 'sides') return send(res, 200, { sides: await listSideQuestions(id) });
         if (action === 'forceStop') {
           const r = await forceStopTree(id);
           push({ type: 'changed', ids: [id] });

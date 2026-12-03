@@ -323,6 +323,8 @@ data class Step(
     val actionUrl: String = "",
 )
 
+data class SideQuestion(val id: String, val title: String, val running: Boolean)
+
 class ApiException(val code: Int, message: String) : IOException(message)
 
 /** 外观与主题配置：风格（Material You / Miuix）、深色模式、配色（跟随系统 / 自定义颜色）。 */
@@ -571,6 +573,16 @@ class Api(private val prefs: Prefs) {
                 (0 until ls.length()).map { j -> ls.getJSONObject(j).let { l -> VoiceLine(l.optBoolean("user"), l.optString("text"), l.optString("time"),
                     if (l.has("late")) l.optBoolean("late") else null) } })
         }
+    }
+
+    /** 侧问：sideId 为空时新开一个，有值时在这个侧问里接着问；返回侧问 ID */
+    suspend fun askSide(parentId: String, text: String, model: String, sideId: String? = null): String =
+        post("/api/conversations/$parentId/side", JSONObject().put("text", text).put("model", model).put("sideId", sideId ?: "")).optString("sideId")
+
+    /** 主对话下的侧问（新的在前）：ID、标题、是否还在回答 */
+    suspend fun sideQuestions(parentId: String): List<SideQuestion> {
+        val a = post("/api/conversations/$parentId/sides", JSONObject()).optJSONArray("sides") ?: JSONArray()
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { SideQuestion(it.optString("id"), it.optString("title"), it.optBoolean("running")) }
     }
 
     suspend fun conversation(id: String, offset: Int, limit: Int = 0): ConvDetail {

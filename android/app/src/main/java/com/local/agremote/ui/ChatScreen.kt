@@ -230,6 +230,7 @@ fun ChatScreen(
     val sendingQueuedIds by vm.sendingQueuedIds.collectAsState()
     var pickModel by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var sideOpen by remember { mutableStateOf(false) } // 侧问面板
     val ctx = LocalContext.current
     val askPaletteMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) vm.startVoice() else vm.showToast("需要麦克风权限才能语音输入")
@@ -348,7 +349,9 @@ fun ChatScreen(
                                 }
                                 ConvActionMenus(vm, curConv, expanded = moreMenu, onDismiss = { moreMenu = false }, showNewChat = true,
                                     onCommandPalette = { focusManager.clearFocus(); onCommandPalette() },
-                                    onOverview = { focusManager.clearFocus(); onShowOverview(true) })
+                                    onOverview = { focusManager.clearFocus(); onShowOverview(true) },
+                                    onSideQuestion = { focusManager.clearFocus(); sideOpen = true })
+                                if (sideOpen) SideQuestionSheet(vm, curConv.id) { sideOpen = false }
                             }
                         } else {
                             IconButton(onClick = { vm.newChat() }) { Icon(Icons.Rounded.EditNote, "新对话") }
