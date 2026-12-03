@@ -254,6 +254,8 @@ private fun FeaturedCard(vm: AppViewModel, feat: List<MarketItem>, installed: Se
 @Composable
 private fun PluginRow(vm: AppViewModel, p: MarketItem, installed: Set<String>, translateOn: Boolean, onOpen: (MarketItem) -> Unit) {
     val busy by vm.installing.collectAsState()
+    val full by vm.marketFull.collectAsState()
+    val needSignIn = full?.signIn?.contains(p.id) == true
     val (desc, _) = rememberGoogleTranslated(vm.zh(p.description), translateOn)
     Row(Modifier.fillMaxWidth().clickable { onOpen(p) }.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -263,6 +265,9 @@ private fun PluginRow(vm: AppViewModel, p: MarketItem, installed: Set<String>, t
             Text(vm.zh(p.name), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(desc, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 需要登录账号的插件：手机上登录不了，提示去电脑上登录（同电脑端的 “Sign in to finish setting up this plugin.”）
+            if (needSignIn) Text(tr("需要在电脑上的 Antigravity 里登录账号后才能用"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
         }
         Spacer(Modifier.width(8.dp))
         when {

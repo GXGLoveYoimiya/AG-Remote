@@ -140,7 +140,9 @@ data class Plugin(val id: String, val title: String, val description: String, va
 data class MarketItem(val id: String, val name: String, val description: String, val logo: String, val author: String,
                       val version: String, val homepage: String)
 data class MarketGroup(val id: String, val name: String, val description: String, val members: List<String>)
-data class Market(val featured: List<String>, val groups: List<MarketGroup>, val items: List<MarketItem>, val installed: Set<String>)
+data class Market(val featured: List<String>, val groups: List<MarketGroup>, val items: List<MarketItem>, val installed: Set<String>,
+                  /** 已装但还要在电脑上登录账号才能用的插件 */
+                  val signIn: Set<String> = emptySet())
 
 data class Customization(val type: String, val name: String, val path: String, val scope: String, val status: String, val error: String)
 
@@ -1077,6 +1079,7 @@ class Api(private val prefs: Prefs) {
                     x.optString("version"), x.optString("homepage"))
             } },
             strs(o.optJSONArray("installed")).toSet(),
+            strs(o.optJSONArray("signIn")).toSet(),
         )
     }
     suspend fun marketAction(id: String, action: String) { post("/api/market/$action", JSONObject().put("id", id)) }

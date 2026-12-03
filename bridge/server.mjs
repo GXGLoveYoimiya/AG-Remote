@@ -3171,11 +3171,15 @@ async function dl(){
     // 插件市场（跟电脑上 “自定义扩展” 页一样的数据）：分类、推荐、全部插件、哪些已装
     if (path === '/api/market' && req.method === 'GET') {
       const q = String(url.searchParams.get('q') || '');
-      const [search, featured, states] = await Promise.all([
+      const [search, featured, states, plugs] = await Promise.all([
         rpc('SearchMarketplace', q ? { query: q } : {}, 30000),
         q ? Promise.resolve({}) : rpc('GetMarketplaceFeatured', {}, 30000).catch(() => ({})),
         rpc('GetCustomizationStates', {}).catch(() => ({})),
+        rpc('GetAllPlugins', {}).catch(() => ({})),
       ]);
+      // 已装但还没登录账号的插件（同电脑端 “Sign in to finish setting up this plugin.” 的判断）：按名字对上
+      const needSignIn = new Set((plugs.plugins || []).filter(p => p.authRequired && !p.isAuthenticated && !p.disabled)
+        .map(p => String(p.name || p.pluginId || '').toLowerCase()));
       const all = [...(search.customizations || []), ...(featured.customizations || [])];
       const seen = new Set();
       const items = all.filter(x => x.id && !seen.has(x.id) && seen.add(x.id)).map(x => ({
@@ -3191,6 +3195,7 @@ async function dl(){
         groups: (search.groups || []).map(g => ({ id: g.id, name: g.displayName || g.id, description: g.description || '', members: g.memberIds || [] })),
         items,
         installed: items.filter(x => installedIds.has(x.id) || installedNames.has(x.id.split('/').pop().toLowerCase())).map(x => x.id),
+        signIn: items.filter(x => needSignIn.has(x.id.split('/').pop().toLowerCase())).map(x => x.id),
       });
     }
     if (path === '/api/market/install' && req.method === 'POST') {
