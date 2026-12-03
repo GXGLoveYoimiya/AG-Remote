@@ -6,16 +6,6 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 大星芒背后很淡的光晕 -->
-    <path android:pathData="M26,54 A28,28 0 1,0 82,54 A28,28 0 1,0 26,54 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="54" android:centerY="54" android:gradientRadius="28">
-                <item android:offset="0.0" android:color="#5593C5FD" />
-                <item android:offset="1.0" android:color="#0093C5FD" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
     <!-- 居中的大四角星（尖角，蓝 → 青 → 靛 → 紫） -->
     <path android:pathData="M52.56,32.45 Q54.00,29.64 55.44,32.45 Q58.08,49.92 75.55,52.56 Q78.36,54.00 75.55,55.44 Q58.08,58.08 55.44,75.55 Q54.00,78.36 52.56,75.55 Q49.92,58.08 32.45,55.44 Q29.64,54.00 32.45,52.56 Q49.92,49.92 52.56,32.45 Z">
         <aapt:attr name="android:fillColor">
