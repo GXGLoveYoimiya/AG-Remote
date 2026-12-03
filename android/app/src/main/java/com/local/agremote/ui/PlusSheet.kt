@@ -1,5 +1,6 @@
 package com.local.agremote.ui
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,7 +122,10 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                     }
                 }
             }
-            Column(Modifier.noSheetOverscroll().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            // 插件 / 技能与规则 / MCP 列表页固定高度（屏幕的六成），内容多了在里面滚动，不会随着条目增多把面板越撑越高
+            val listH = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.6f).dp
+            val fixedH = page == "plugins" || page == "skills" || page == "mcp_servers"
+            Column(Modifier.then(if (fixedH) Modifier.height(listH) else Modifier).noSheetOverscroll().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (page) {
                     "main" -> {
