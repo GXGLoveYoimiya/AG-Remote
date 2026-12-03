@@ -587,6 +587,7 @@ class Api(private val prefs: Prefs) {
         return (0 until a.length()).map { a.getJSONObject(it) }.map { SideQuestion(it.optString("id"), it.optString("title"), it.optBoolean("running"), it.optInt("steps")) }
     }
 
+    suspend fun renameSide(parentId: String, sideId: String, title: String) { post("/api/conversations/$parentId/renameSide", JSONObject().put("sideId", sideId).put("title", title)) }
     suspend fun deleteSide(parentId: String, sideId: String) { post("/api/conversations/$parentId/deleteSide", JSONObject().put("sideId", sideId)) }
 
     suspend fun conversation(id: String, offset: Int, limit: Int = 0): ConvDetail {

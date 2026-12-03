@@ -1,5 +1,10 @@
 package com.local.agremote.ui
 
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +57,7 @@ import kotlinx.coroutines.launch
  * 侧问面板（同电脑端 Antigravity 的 Side Question）：带着主对话的上下文另问一个问题，
  * 不打断主对话、也不会混进主对话的上下文。上面一排是这个对话以前的侧问，可以点开接着问。
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -62,7 +68,9 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<SideQuestion?>(null) }
+    var renaming by remember { mutableStateOf<SideQuestion?>(null) }
+    var renameText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
     LaunchedEffect(parentId, tick) { sides = vm.sideQuestions(parentId) }
@@ -79,18 +87,14 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
         }
         sides = vm.sideQuestions(parentId)
     }
-    LaunchedEffect(steps.size, steps.lastOrNull()?.text?.length) { if (steps.isNotEmpty()) listState.animateScrollToItem(steps.size - 1) }
+    // 打开侧问或问了新问题：定位到你问的那一句（问题在顶上，回答接在下面），而不是滚到最底
+    val lastAsk = steps.indexOfLast { it.kind == "user" }
+    LaunchedEffect(current, lastAsk) { if (lastAsk >= 0) listState.scrollToItem(lastAsk) }
 
     AppBottomSheet(onDismissRequest = onClose, contentWindowInsets = { WindowInsets(0, 0, 0, 0) }) { _ ->
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).navigationBarsPadding().imePadding()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("侧问"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    // 正在看以前的某个侧问时，可以删掉它
-                    if (current != null) IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Rounded.Delete, tr("删除侧问"), tint = MaterialTheme.colorScheme.error)
-                    }
-                }
+                Text(tr("侧问"), style = MaterialTheme.typography.titleMedium)
                 Text(tr("在旁边另问一个问题：会参考当前对话的内容回答，但不会打断正在进行的任务，也不会混进主对话。"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -103,8 +107,32 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
                         leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) }, label = { Text(tr("新的侧问")) })
                 }
                 items(sides, key = { it.id }) { q ->
-                    FilterChip(selected = current == q.id, onClick = { current = q.id },
-                        label = { Text(q.title.ifBlank { tr("侧问") }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) })
+                    var menu by remember { mutableStateOf(false) }
+                    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                    val sel = current == q.id
+                    Box {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (sel) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                            border = if (sel) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).combinedClickable(
+                                onClick = { current = q.id },
+                                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true },
+                            ),
+                        ) {
+                            Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                Text(q.title.ifBlank { tr("侧问") }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.widthIn(max = 180.dp))
+                            }
+                        }
+                        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
+                            DropdownMenuItem(text = { Text(tr("重命名")) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                                onClick = { menu = false; renaming = q; renameText = q.title })
+                            DropdownMenuItem(text = { Text(tr("删除"), color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { menu = false; deleting = q })
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -146,15 +174,26 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
             }
         }
     }
-    val delId = current
-    if (confirmDelete && delId != null) AppAlertDialog(
-        onDismissRequest = { confirmDelete = false },
+    val del = deleting
+    if (del != null) AppAlertDialog(
+        onDismissRequest = { deleting = null },
         title = { Text(tr("删除这个侧问？")) },
         text = { Text(tr("删除后无法恢复，主对话不受影响。")) },
         confirmButton = { androidx.compose.material3.TextButton(onClick = {
-            confirmDelete = false
-            scope.launch { if (vm.deleteSide(parentId, delId)) { current = null; steps = emptyList(); tick++ } }
+            deleting = null
+            scope.launch { if (vm.deleteSide(parentId, del.id)) { if (current == del.id) { current = null; steps = emptyList() }; tick++ } }
         }) { Text(tr("删除"), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text(tr("取消")) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { deleting = null }) { Text(tr("取消")) } },
+    )
+    val ren = renaming
+    if (ren != null) AppAlertDialog(
+        onDismissRequest = { renaming = null },
+        title = { Text(tr("重命名")) },
+        text = { OutlinedTextField(renameText, { renameText = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { androidx.compose.material3.TextButton(enabled = renameText.isNotBlank(), onClick = {
+            renaming = null
+            scope.launch { if (vm.renameSide(parentId, ren.id, renameText.trim())) tick++ }
+        }) { Text(tr("好")) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { renaming = null }) { Text(tr("取消")) } },
     )
 }

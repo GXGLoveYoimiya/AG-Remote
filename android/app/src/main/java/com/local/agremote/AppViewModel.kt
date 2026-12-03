@@ -160,6 +160,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun insertDraft(text: String) { _pendingDraft.value = text }
 
     // ---------- 侧问 ----------
+    suspend fun renameSide(parentId: String, sideId: String, title: String): Boolean =
+        runCatching { api.renameSide(parentId, sideId, title) }.onFailure { _toast.tryEmit("重命名失败：" + err(it)) }.isSuccess
     suspend fun deleteSide(parentId: String, sideId: String): Boolean =
         runCatching { api.deleteSide(parentId, sideId) }.onSuccess { _toast.tryEmit("已删除侧问") }.onFailure { _toast.tryEmit("删除失败：" + err(it)) }.isSuccess
     suspend fun sideQuestions(parentId: String): List<SideQuestion> = runCatching { api.sideQuestions(parentId) }.getOrDefault(emptyList())

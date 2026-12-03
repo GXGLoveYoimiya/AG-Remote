@@ -914,6 +914,17 @@ async function listSideQuestions(parentId) {
   })).reverse();
 }
 
+/** 改侧问的标题（电脑端存在主对话注解的 sideQuestionTitles 里） */
+async function renameSideQuestion(parentId, sid, title) {
+  const t = String(title || '').trim().slice(0, 120);
+  if (!sid || !t) throw Object.assign(new Error('标题不能为空'), { status: 400 });
+  const all = (await rpc('GetAllCascadeTrajectories', {})).trajectorySummaries || {};
+  const a = all[parentId]?.annotations || {};
+  const titles = { ...(a.sideQuestionTitles || {}), [sid]: t };
+  await rpc('UpdateConversationAnnotations', { cascadeId: parentId, annotations: { sideQuestionCascadeIds: a.sideQuestionCascadeIds || [sid], sideQuestionTitles: titles }, mergeAnnotations: true });
+  return { ok: true };
+}
+
 async function deleteSideQuestion(parentId, sid) {
   if (!sid) throw Object.assign(new Error('缺少侧问 ID'), { status: 400 });
   try { await rpc('DeleteCascadeTrajectory', { cascadeId: sid }); } catch (e) { if (!/not.?found/i.test(String(e?.message))) throw e; }
@@ -3414,6 +3425,7 @@ async function dl(){
         if (action === 'side' && req.method === 'POST') return send(res, 200, await askSideQuestion(id, b));
         if (action === 'sides') return send(res, 200, { sides: await listSideQuestions(id) });
         if (action === 'deleteSide') return send(res, 200, await deleteSideQuestion(id, String(b.sideId || '')));
+        if (action === 'renameSide') return send(res, 200, await renameSideQuestion(id, String(b.sideId || ''), b.title));
         if (action === 'forceStop') {
           const r = await forceStopTree(id);
           push({ type: 'changed', ids: [id] });
