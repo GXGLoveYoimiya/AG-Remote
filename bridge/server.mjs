@@ -621,6 +621,7 @@ function normalizeStep(step, index) {
     }
   }
   if (status === 'hidden') out.kind = 'hidden';
+  const srcCid = step.metadata?.sourceTrajectoryStepInfo?.cascadeId; if (srcCid) out.srcCid = srcCid; // 这一步属于哪个对话（侧问里继承自主对话的步骤用来过滤）
   return out;
 }
 
@@ -889,8 +890,13 @@ async function askSideQuestion(parentId, b) {
   }
   const cfg = structuredClone(baseCfg || {});
   const pc = { ...(cfg.plannerConfig || {}) };
-  if (b.model) { const pair = await resolveOrchestratorPair(b.model); pc.planModel = pair ? pair.planModel : b.model; }
-  delete pc.planExecuteConfig;
+  // 模型同主对话发消息：Orchestrator 要同时带上执行模型，否则会报 plan & execute needs execution_model
+  if (b.model) {
+    const pair = await resolveOrchestratorPair(b.model);
+    pc.planModel = pair ? pair.planModel : b.model;
+    if (pair?.executionModel) pc.planExecuteConfig = { executionModel: pair.executionModel };
+    else delete pc.planExecuteConfig;
+  }
   pc.toolConfig = { ...(pc.toolConfig || {}), forceDisableToolCalling: true };
   cfg.plannerConfig = pc;
   await rpc('SendUserCascadeMessage', { cascadeId: sid, items: [{ text }], cascadeConfig: cfg }, 60000);

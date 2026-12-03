@@ -166,7 +166,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 侧问里的对话（只取你问的和它答的） */
     suspend fun sideSteps(sideId: String): Pair<List<Step>, Boolean>? = runCatching {
         val d = api.conversation(sideId, 0)
-        d.steps.filter { it.kind == "user" || it.kind == "assistant" || it.kind == "error" } to (d.conv?.status in setOf("running", "queued"))
+        // 只要侧问自己的问答：从主对话继承来的那几步不显示
+        d.steps.filter { (it.kind == "user" || it.kind == "assistant" || it.kind == "error") && (it.srcCid.isBlank() || it.srcCid == sideId) } to (d.conv?.status in setOf("running", "queued"))
     }.getOrNull()
 
     /** 点通知打开对话时，界面要从设置等二级页面回到对话页 */

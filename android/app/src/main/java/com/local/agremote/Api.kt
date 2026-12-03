@@ -321,6 +321,8 @@ data class Step(
     /** 出错步骤：原因代码（如 VALIDATION_REQUIRED）和要用户去处理的链接 */
     val errorReason: String = "",
     val actionUrl: String = "",
+    /** 这一步属于哪个对话（侧问里前面几步是从主对话继承来的） */
+    val srcCid: String = "",
 )
 
 data class SideQuestion(val id: String, val title: String, val running: Boolean)
@@ -1301,6 +1303,7 @@ class Api(private val prefs: Prefs) {
             subagentId = o.optString("subagentId"),
             errorReason = o.optString("errorReason"),
             actionUrl = o.optString("actionUrl"),
+            srcCid = o.optString("srcCid"),
         )
     }
 }
