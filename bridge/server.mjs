@@ -10,7 +10,7 @@ import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto
 import { networkInterfaces, hostname, release, tmpdir } from 'node:os';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, openSync, readSync, closeSync, renameSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -2625,6 +2625,14 @@ async function manageGroup(b) {
 }
 
 // ---------------- 连接器：已装插件（带登录授权的）+ MCP 服务 ----------------
+/** 图标地址：https 原样；file:// 本地文件交给 /api/logo 的 file-logo: 读 */
+function logoRef(l) {
+  l = String(l || '');
+  if (/^https?:\/\//.test(l)) return l;
+  if (/^file:/.test(l)) return 'file-logo:' + uriPath(l);
+  return '';
+}
+
 async function listConnectors() {
   // 只读电脑端 Customizations 用的那份：GetAllPlugins（已装插件）+ 用户自己加的 MCP 服务。
   // 插件自带的 MCP 服务归在插件名下，不单独列（电脑端也是这样）
@@ -2996,8 +3004,37 @@ async function dl(){
     }
     if (path === '/api/account') return send(res, 200, await account());
     if (path === '/api/skills') {
-      const r = await rpc('GetAllSkills', {});
-      return send(res, 200, { skills: (r.skills || []).map(k => ({ name: k.name || '', description: k.description || '', builtin: !!k.isBuiltin })) });
+      // 同电脑端 Customizations：技能和规则都带上归属插件和图标；插件带的归到插件名下
+      const [r, cs, pr] = await Promise.all([
+        rpc('GetAllSkills', {}),
+        rpc('GetCustomizationStates', {}).catch(() => ({ states: [] })),
+        rpc('GetAllPlugins', {}).catch(() => ({ plugins: [] })),
+      ]);
+      const plugs = new Map((pr.plugins || []).map(p => [p.name, p]));
+      const pName = k => (k && (plugs.get(k)?.displayName || k)) || '';
+      const pLogo = k => logoRef(plugs.get(k)?.logo);
+      const seen = new Set();
+      const skills = [];
+      for (const k of (r.skills || [])) {
+        const plugin = typeof k.pluginName === 'string' ? k.pluginName : (k.plugin?.name || '');
+        const id = (plugin || '') + '/' + (k.name || '');
+        if (!k.name || seen.has(id)) continue;
+        seen.add(id);
+        skills.push({
+          name: k.name, description: k.description || '', builtin: !!k.isBuiltin,
+          slash: !k.disableSlashCommand, plugin, pluginName: pName(plugin),
+          logo: logoRef(k.logo || k.plugin?.logo) || (plugin ? pLogo(plugin) : ''), icon: k.icon || '',
+        });
+      }
+      const rules = (cs.states || []).filter(x => /RULE$/.test(x.type || '')).map(x => {
+        const fp = x.path ? uriPath(x.path) : '';
+        const plugin = x.pluginName || '';
+        return {
+          name: x.name || fp.split(/[\\/]/).pop().replace(/\.md$/i, '') || '', path: fp, plugin, pluginName: pName(plugin),
+          logo: plugin ? pLogo(plugin) : '', status: short(x.status, 'STATUS_'),
+        };
+      });
+      return send(res, 200, { skills, rules });
     }
     if (path === '/api/mcp' && req.method === 'GET') {
       const r = await rpc('GetMcpServerStates', {});
@@ -3235,6 +3272,18 @@ async function dl(){
     // 插件图标：由电脑去取（走电脑网络 + 系统代理），只允许 https 图片
     if (path === '/api/logo') {
       const u = String(url.searchParams.get('u') || '');
+      // 电脑上 .gemini 目录里的本地图标（插件、内置技能的 logo）
+      const fl = /^file-logo:(.+)$/.exec(u);
+      if (fl) {
+        const base = join(process.env.USERPROFILE || '', '.gemini');
+        const f = resolve(fl[1]);
+        const ext = f.split('.').pop().toLowerCase();
+        const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', gif: 'image/gif' }[ext];
+        if (!type || !f.toLowerCase().startsWith(base.toLowerCase() + sep) || !existsSync(f)) return send(res, 404, { error: 'no image' });
+        const data = readFileSync(f);
+        res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length, 'Cache-Control': 'max-age=86400' });
+        return res.end(data);
+      }
       const pl = /^plugin-logo:([\w.@-]+)$/.exec(u);
       if (pl) { // 已安装插件目录里的图标文件
         const st = jetbox || await freshJetbox().catch(() => null);

@@ -84,20 +84,6 @@ import com.local.agremote.Conversation
 import com.local.agremote.StepAttachment
 import kotlinx.coroutines.delay
 
-internal data class SlashDef(val cmd: String, val desc: String, val keywords: String)
-
-internal val SLASH_COMMANDS = listOf(
-    SlashDef("/plan", "制定分步执行计划再动手", "plan 计划 规划 步骤"),
-    SlashDef("/boost", "深度思考、多维方案与严格验证", "boost 深度 思考 复杂 加强"),
-    SlashDef("/goal", "持续自动执行直到目标完全达成", "goal 目标 长时间 持续"),
-    SlashDef("/grill-me", "通过多轮提问对齐设计细节", "grill 访谈 细节 方案"),
-    SlashDef("/teamwork", "启动多个子 Agent 协同完成大任务", "teamwork 团队 多代理 子agent"),
-    SlashDef("/browser", "调用浏览器浏览网页或操作 Web 应用", "browser 浏览器 网页 搜索"),
-    SlashDef("/schedule", "设置定时任务或单次提醒", "schedule 定时 提醒 自动化 cron"),
-    SlashDef("/learn", "把本次经验与偏好保存给后续任务", "learn 学习 记住 经验 规则"),
-    SlashDef("/compact", "压缩整理当前长对话的上下文", "compact 压缩 总结 上下文"),
-)
-
 private sealed interface PaletteRow {
     val key: String
     data class Section(override val key: String, val title: String) : PaletteRow

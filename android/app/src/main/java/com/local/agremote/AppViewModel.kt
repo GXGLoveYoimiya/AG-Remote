@@ -868,6 +868,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _skills = MutableStateFlow<List<Skill>>(emptyList())
     val skills = _skills.asStateFlow()
+    private val _rules = MutableStateFlow<List<RuleItem>>(emptyList())
+    val rules = _rules.asStateFlow()
     private val _mcp = MutableStateFlow<List<McpServer>?>(null)
     val mcp = _mcp.asStateFlow()
     private val _connectors = MutableStateFlow<List<Connector>?>(null)
@@ -885,7 +887,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadExtras() {
         loadConnectors()
-        viewModelScope.launch { runCatching { api.skills() }.onSuccess { _skills.value = it } }
+        viewModelScope.launch { runCatching { api.skillsAndRules() }.onSuccess { _skills.value = it.first; _rules.value = it.second } }
         viewModelScope.launch { runCatching { api.mcpServers() }.onSuccess { _mcp.value = it }.onFailure { _mcp.value = emptyList() } }
     }
     /**

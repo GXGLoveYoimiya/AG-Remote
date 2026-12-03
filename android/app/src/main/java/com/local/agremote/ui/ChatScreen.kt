@@ -2523,6 +2523,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val atts by vm.attachments.collectAsState()
     val mentions by vm.mentions.collectAsState()
     val slashChips by vm.slashChips.collectAsState()
+    val allSkills by vm.skills.collectAsState()
     var plus by remember { mutableStateOf(false) }
     fun picked(uris: List<android.net.Uri>) { if (uris.isNotEmpty()) { plus = false; vm.addFromUris(uris) } }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2636,7 +2637,10 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             if (triggerChar == '@' && connectors == null) vm.loadConnectors()
         }
     }
-    val hints = remember(triggerChar, triggerQuery, skills, connectors, projects) {
+    val rules by vm.rules.collectAsState()
+    var openGroup by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(triggerQuery) { if (triggerQuery.isNotBlank()) openGroup = null }
+    val hints = remember(triggerChar, triggerQuery, skills, rules, connectors, projects, openGroup) {
         data class HintItem(
             val key: String,
             val label: String,
@@ -2644,23 +2648,42 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             val insert: String,
             val connector: com.local.agremote.Connector? = null,
             val slashCmd: String? = null,
+            val logo: String = "",
+            val icon: String = "",
+            val rule: Boolean = false,
+            val showIcon: Boolean = false,
+            val group: String? = null,
+            val indent: Boolean = false,
         )
+        fun skillHint(sk: com.local.agremote.Skill, indent: Boolean = false) = HintItem("skill_${sk.plugin}_${sk.name}", "/${sk.name}",
+            sk.description, "/${sk.name} ", slashCmd = "/${sk.name}", logo = sk.logo, icon = sk.icon, showIcon = true, indent = indent)
+        fun ruleHint(r: com.local.agremote.RuleItem, indent: Boolean = false) = HintItem("rule_${r.path}", r.name,
+            if (r.pluginName.isNotBlank()) "${r.pluginName} · ${I18n.t("规则")}" else I18n.t("规则"), "请遵循 ${r.name} 规则：",
+            logo = r.logo, rule = true, showIcon = true, indent = indent)
         when (triggerChar) {
+            // 斜杠指令 = 技能与规则，同电脑端 Customizations：自己装的 / 内置的直接列，插件自带的归在插件下（点开才显示；输入关键字时一起搜）
             '/' -> buildList {
-                SLASH_COMMANDS.filter { s ->
-                    triggerQuery.isBlank() ||
-                        s.cmd.lowercase().contains(triggerQuery) ||
-                        s.desc.lowercase().contains(triggerQuery) ||
-                        s.keywords.lowercase().contains(triggerQuery)
-                }.forEach { s ->
-                    add(HintItem("slash_${s.cmd}", s.cmd, s.desc, "${s.cmd} ", slashCmd = s.cmd))
-                }
-                val existing = SLASH_COMMANDS.map { it.cmd.lowercase() }.toSet()
-                skills.filter { sk ->
-                    "/${sk.name.lowercase()}" !in existing &&
-                        (triggerQuery.isBlank() || sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery))
-                }.forEach { sk ->
-                    add(HintItem("skill_${sk.name}", "/${sk.name}", sk.description, "/${sk.name} ", slashCmd = "/${sk.name}"))
+                val slashSkills = skills.filter { it.slash }
+                if (triggerQuery.isBlank()) {
+                    slashSkills.filter { it.plugin.isBlank() }.forEach { add(skillHint(it)) }
+                    rules.filter { it.plugin.isBlank() }.forEach { add(ruleHint(it)) }
+                    skillGroups(skills, rules).forEach { g ->
+                        add(HintItem("group_${g.key}", g.name, listOfNotNull(
+                            if (g.skills.isNotEmpty()) "${g.skills.size} ${I18n.t("技能")}" else null,
+                            if (g.rules.isNotEmpty()) "${g.rules.size} ${I18n.t("规则")}" else null).joinToString(" · "),
+                            "", logo = g.logo, showIcon = true, group = g.key))
+                        if (openGroup == g.key) {
+                            g.skills.forEach { add(skillHint(it, true)) }
+                            g.rules.forEach { add(ruleHint(it, true)) }
+                        }
+                    }
+                } else {
+                    slashSkills.filter { sk ->
+                        sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery) ||
+                            sk.pluginName.lowercase().contains(triggerQuery)
+                    }.forEach { add(skillHint(it)) }
+                    rules.filter { r -> r.name.lowercase().contains(triggerQuery) || r.pluginName.lowercase().contains(triggerQuery) }
+                        .forEach { add(ruleHint(it)) }
                 }
             }
             '@' -> buildList {
@@ -2670,12 +2693,13 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         c.description.lowercase().contains(triggerQuery) ||
                         c.account.lowercase().contains(triggerQuery)
                 }.forEach { c ->
-                    add(HintItem("conn_${c.kind}_${c.key}", "@${c.name}", c.description.ifBlank { c.account }, "@${c.name} ", connector = c))
+                    add(HintItem("conn_${c.kind}_${c.key}", "@${c.name}", c.description.ifBlank { c.account }, "@${c.name} ", connector = c,
+                        logo = c.logo, showIcon = true))
                 }
                 skills.filter { sk ->
                     triggerQuery.isBlank() || sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery)
                 }.forEach { sk ->
-                    add(HintItem("askill_${sk.name}", "@${sk.name}", sk.description, "@${sk.name} "))
+                    add(HintItem("askill_${sk.plugin}_${sk.name}", "@${sk.name}", sk.description, "@${sk.name} ", logo = sk.logo, icon = sk.icon, showIcon = true))
                 }
                 projects.filter { !it.sidecar }.filter { p ->
                     triggerQuery.isBlank() || p.name.lowercase().contains(triggerQuery)
@@ -2698,13 +2722,15 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             ) {
                 LazyColumn(contentPadding = PaddingValues(vertical = 6.dp)) {
                     items(hints, key = { it.key }) { hint ->
-                        Column(
+                        Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     val c = hint.connector
                                     val sc = hint.slashCmd
+                                    val grp = hint.group
                                     when {
+                                        grp != null -> openGroup = if (openGroup == grp) null else grp
                                         c != null -> {
                                             textState.edit {
                                                 replace(tokenStart, cursorPos, "")
@@ -2728,8 +2754,14 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                                         }
                                     }
                                 }
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                                .padding(start = if (hint.indent) 36.dp else 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                          if (hint.showIcon) {
+                            CustomIcon(vm, hint.logo, hint.icon, hint.rule, if (hint.indent) 24.dp else 30.dp)
+                            Spacer(Modifier.width(12.dp))
+                          }
+                          Column(Modifier.weight(1f)) {
                             Text(
                                 hint.label,
                                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
@@ -2747,6 +2779,9 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                          }
+                          if (hint.group != null) Icon(if (openGroup == hint.group) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null,
+                              tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -2863,7 +2898,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                 if ((mentions.isNotEmpty() || slashChips.isNotEmpty()) && !voiceActive) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, end = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        slashChips.forEach { cmd -> SlashChip(cmd) { vm.removeSlashChip(cmd) } }
+                        slashChips.forEach { cmd -> SlashChip(cmd, vm, allSkills.firstOrNull { "/${it.name}" == cmd }) { vm.removeSlashChip(cmd) } }
                         mentions.forEach { c -> MentionChip(vm, c.name, c.logo) { vm.removeMention(c) } }
                     }
                 }

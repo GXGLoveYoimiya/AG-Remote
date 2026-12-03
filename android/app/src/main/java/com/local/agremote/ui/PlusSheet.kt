@@ -1,5 +1,12 @@
 package com.local.agremote.ui
 
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Handyman
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,9 +91,12 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
     val mcp by vm.mcp.collectAsState()
     val connectors by vm.connectors.collectAsState()
     val customizations by vm.customizations.collectAsState()
-    val rules = remember(customizations) {
-        (customizations ?: emptyList()).filter { it.type.equals("rule", ignoreCase = true) } // 电脑端给的是小写 rule
-    }
+    val rules by vm.rules.collectAsState()
+    // 同电脑端 Customizations：自己装的 / 内置的单独列；插件自带的归到插件名下（点开插件才显示）
+    val ownSkills = remember(skills) { skills.filter { it.plugin.isBlank() && it.slash } }
+    val ownRules = remember(rules) { rules.filter { it.plugin.isBlank() } }
+    val pluginGroups = remember(skills, rules) { skillGroups(skills, rules) }
+    var openGroup by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableStateOf("main") }
     var skillsTr by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadExtras(); vm.loadCustomizations() }
@@ -144,11 +154,11 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                                 connectors?.let { l -> if (l.isEmpty()) tr("未安装") else tr("{0} 个插件").replace("{0}", "${l.count { it.kind == "plugin" }}") /* 列表里还混着插件自带的 MCP 服务，只数插件 */ } ?: "", // 只显示数量，和下面两项一样一行，不把名字全列出来
                             ) { page = "plugins" }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            val srCount = skills.size + rules.size
+                            val skillCount = skills.count { it.slash }
                             NavItem(
                                 Icons.Rounded.AutoStories,
                                 tr("技能与规则"),
-                                if (srCount == 0) "" else "${skills.size} ${tr("技能")} · ${rules.size} ${tr("规则")}",
+                                if (skillCount + rules.size == 0) "" else "$skillCount ${tr("技能")} · ${rules.size} ${tr("规则")}",
                             ) { page = "skills" }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                             NavItem(
@@ -208,39 +218,55 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                     "skills" -> {
                         Text(tr("技能与规则由 agent 按需自动使用；点一项可插入到输入框中明确指定。"),
                             Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (skills.isNotEmpty()) {
-                            Text("${tr("技能")}（${skills.size}）", Modifier.padding(horizontal = 4.dp),
+                        val pickSkill: (com.local.agremote.Skill) -> Unit = { s -> vm.addSlashChip("/${s.name}"); onClose() }
+                        val pickRule: (com.local.agremote.RuleItem) -> Unit = { r -> onInsert("请遵循 ${r.name} 规则："); onClose() }
+                        if (ownSkills.isNotEmpty()) {
+                            Text("${tr("技能")}（${ownSkills.size}）", Modifier.padding(horizontal = 4.dp),
                                 style = MaterialTheme.typography.labelLarge, color = accentText(MaterialTheme.colorScheme.primary))
                             Group {
-                                skills.forEachIndexed { k, s ->
+                                ownSkills.forEachIndexed { k, s ->
                                     if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                                     val (desc, _) = rememberGoogleTranslated(vm.zh(s.description), skillsTr)
-                                    Column(Modifier.fillMaxWidth().clickable { onInsert("请使用 ${s.name} skill："); onClose() }
-                                        .padding(horizontal = 20.dp, vertical = 12.dp)) {
-                                        Text(s.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(desc, style = MaterialTheme.typography.bodySmall, maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                                    CustomRow(vm, s.logo, s.icon, false, s.name, desc) { pickSkill(s) }
                                 }
                             }
                         }
-                        if (rules.isNotEmpty()) {
-                            Text("${tr("规则")}（${rules.size}）", Modifier.padding(horizontal = 4.dp),
+                        if (ownRules.isNotEmpty()) {
+                            Text("${tr("规则")}（${ownRules.size}）", Modifier.padding(horizontal = 4.dp),
                                 style = MaterialTheme.typography.labelLarge, color = accentText(MaterialTheme.colorScheme.primary))
                             Group {
-                                rules.forEachIndexed { k, r ->
+                                ownRules.forEachIndexed { k, r ->
                                     if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                                    Column(Modifier.fillMaxWidth().clickable { onInsert("请遵循 ${r.name} 规则："); onClose() }
-                                        .padding(horizontal = 20.dp, vertical = 12.dp)) {
-                                        Text(r.name, style = MaterialTheme.typography.titleSmall)
-                                        val sub = listOfNotNull(
-                                            r.scope.takeIf { it.isNotBlank() },
-                                            r.status.takeIf { it.isNotBlank() },
-                                            r.error.takeIf { it.isNotBlank() },
-                                        ).joinToString(" · ")
-                                        if (sub.isNotBlank()) {
-                                            Text(sub, style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    CustomRow(vm, r.logo, "", true, r.name, r.path) { pickRule(r) }
+                                }
+                            }
+                        }
+                        if (pluginGroups.isNotEmpty()) {
+                            Text("${tr("插件自带")}（${pluginGroups.size}）", Modifier.padding(horizontal = 4.dp),
+                                style = MaterialTheme.typography.labelLarge, color = accentText(MaterialTheme.colorScheme.primary))
+                            Group {
+                                pluginGroups.forEachIndexed { k, g ->
+                                    if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                    val open = openGroup == g.key
+                                    Row(Modifier.fillMaxWidth().clickable { openGroup = if (open) null else g.key }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        CustomIcon(vm, g.logo, "", false)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(g.name, style = MaterialTheme.typography.titleMedium)
+                                            Text(groupSummary(g), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (open) {
+                                        g.skills.forEach { s ->
+                                            HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                            val (desc, _) = rememberGoogleTranslated(vm.zh(s.description), skillsTr)
+                                            CustomRow(vm, s.logo, s.icon, false, s.name, desc, indent = true) { pickSkill(s) }
+                                        }
+                                        g.rules.forEach { r ->
+                                            HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                            CustomRow(vm, r.logo, "", true, r.name, tr("规则"), indent = true) { pickRule(r) }
                                         }
                                     }
                                 }
@@ -366,16 +392,76 @@ fun MentionChip(vm: AppViewModel, name: String, logo: String, onRemove: (() -> U
 }
 
 @Composable
-fun SlashChip(cmd: String, onRemove: (() -> Unit)? = null) {
+fun SlashChip(cmd: String, vm: AppViewModel? = null, skill: com.local.agremote.Skill? = null, onRemove: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(50)) {
         Row(Modifier.padding(start = 8.dp, end = if (onRemove == null) 12.dp else 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Rounded.Assignment, null, Modifier.size(18.dp), tint = iconInk())
+            // 图标跟随技能：插件技能用插件图标，内置技能用自带图标
+            if (vm != null && skill != null) CustomIcon(vm, skill.logo, skill.icon, false, 18.dp)
+            else Icon(Icons.AutoMirrored.Rounded.Assignment, null, Modifier.size(18.dp), tint = iconInk())
             Spacer(Modifier.width(6.dp))
             Text(cmd, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Rounded.Close, "移除", Modifier.size(16.dp))
             }
+        }
+    }
+}
+
+
+/** 插件自带的技能和规则，按插件分组（顺序按插件名） */
+data class SkillGroup(val key: String, val name: String, val logo: String,
+                      val skills: List<com.local.agremote.Skill>, val rules: List<com.local.agremote.RuleItem>)
+
+fun skillGroups(skills: List<com.local.agremote.Skill>, rules: List<com.local.agremote.RuleItem>): List<SkillGroup> {
+    val ps = skills.filter { it.plugin.isNotBlank() && it.slash }.groupBy { it.plugin }
+    val pr = rules.filter { it.plugin.isNotBlank() }.groupBy { it.plugin }
+    return (ps.keys + pr.keys).map { k ->
+        val s = ps[k].orEmpty(); val r = pr[k].orEmpty()
+        SkillGroup(k, s.firstOrNull()?.pluginName?.ifBlank { null } ?: r.firstOrNull()?.pluginName?.ifBlank { null } ?: k,
+            s.firstOrNull()?.logo?.ifBlank { null } ?: r.firstOrNull()?.logo.orEmpty(), s, r)
+    }.sortedBy { it.name.lowercase() }
+}
+
+@Composable
+fun groupSummary(g: SkillGroup): String = listOfNotNull(
+    if (g.skills.isNotEmpty()) "${g.skills.size} ${tr("技能")}" else null,
+    if (g.rules.isNotEmpty()) "${g.rules.size} ${tr("规则")}" else null,
+).joinToString(" · ")
+
+/** 技能 / 规则的图标：有 logo 用 logo（插件技能就是插件的图标），内置技能用它自带的图标名，都没有用默认图标 */
+@Composable
+fun CustomIcon(vm: AppViewModel, logo: String, icon: String, rule: Boolean, size: androidx.compose.ui.unit.Dp = 36.dp) {
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, logo) { value = if (logo.isBlank()) null else vm.logoBitmap(logo) }
+    val b = bmp
+    if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(size / 3.6f)))
+    else Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape, modifier = Modifier.size(size)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(namedIcon(icon) ?: if (rule) Icons.Rounded.Gavel else Icons.Rounded.AutoAwesome, null, Modifier.size(size * 0.55f))
+        }
+    }
+}
+
+/** 内置技能的图标名（Material Symbols 名字）→ 对应图标 */
+fun namedIcon(name: String): ImageVector? = when (name) {
+    "schedule" -> Icons.Rounded.Schedule
+    "handyman" -> Icons.Rounded.Handyman
+    "hub" -> Icons.Rounded.Hub
+    "" -> null
+    else -> null
+}
+
+@Composable
+private fun CustomRow(vm: AppViewModel, logo: String, icon: String, rule: Boolean, title: String, sub: String,
+                      indent: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick)
+        .padding(start = if (indent) 28.dp else 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        CustomIcon(vm, logo, icon, rule, if (indent) 28.dp else 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

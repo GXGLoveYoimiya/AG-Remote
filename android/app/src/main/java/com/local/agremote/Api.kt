@@ -88,7 +88,12 @@ data class BrowserActivityData(val running: Boolean = false, val actions: List<B
 
 data class PcCursor(val id: String, val xHot: Int, val yHot: Int, val w: Int, val h: Int, val bmp: android.graphics.Bitmap)
 
-data class Skill(val name: String, val description: String, val builtin: Boolean)
+/** 技能（同电脑端 Customizations）：plugin 非空 = 插件自带；logo 是图标地址，icon 是内置技能的图标名；slash=false 的不能用斜杠调用 */
+data class Skill(val name: String, val description: String, val builtin: Boolean, val slash: Boolean = true,
+                 val plugin: String = "", val pluginName: String = "", val logo: String = "", val icon: String = "")
+
+/** 规则（同电脑端 Customizations）：plugin 非空 = 插件自带 */
+data class RuleItem(val name: String, val path: String, val plugin: String, val pluginName: String, val logo: String)
 
 data class Project(val id: String, val name: String, val folders: List<String>, val conversations: List<String>, val sidecar: Boolean)
 
@@ -632,9 +637,18 @@ class Api(private val prefs: Prefs) {
     }
 
     // ---------- Skills / MCP 连接器 / 官方中文词条 ----------
-    suspend fun skills(): List<Skill> {
-        val a = call(req("/api/skills").build()).optJSONArray("skills") ?: JSONArray()
-        return (0 until a.length()).map { a.getJSONObject(it).let { o -> Skill(o.optString("name"), o.optString("description"), o.optBoolean("builtin")) } }
+    suspend fun skills(): List<Skill> = skillsAndRules().first
+
+    suspend fun skillsAndRules(): Pair<List<Skill>, List<RuleItem>> {
+        val j = call(req("/api/skills").build())
+        val a = j.optJSONArray("skills") ?: JSONArray()
+        val r = j.optJSONArray("rules") ?: JSONArray()
+        return (0 until a.length()).map { a.getJSONObject(it).let { o ->
+            Skill(o.optString("name"), o.optString("description"), o.optBoolean("builtin"), o.optBoolean("slash", true),
+                o.optString("plugin"), o.optString("pluginName"), o.optString("logo"), o.optString("icon"))
+        } } to (0 until r.length()).map { r.getJSONObject(it).let { o ->
+            RuleItem(o.optString("name"), o.optString("path"), o.optString("plugin"), o.optString("pluginName"), o.optString("logo"))
+        } }
     }
 
     suspend fun mcpServers(): List<McpServer> {
