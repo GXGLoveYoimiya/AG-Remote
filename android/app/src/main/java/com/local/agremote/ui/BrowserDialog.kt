@@ -390,7 +390,17 @@ fun BrowserDialog(
 
     // 静音的网站：页面打开时注入脚本把视频、音频设成静音（WebView 没有自带的静音开关）
     var mutedSites by remember { mutableStateOf(vm.prefs.mutedSites) }
-    fun siteOf(u: String?) = runCatching { android.net.Uri.parse(u ?: "").host.orEmpty().removePrefix("www.") }.getOrDefault("")
+    // 网页一开始加载就注入的静音脚本（不然自动播放的视频在页面加载完之前会先响一下）
+    var muteScript by remember { mutableStateOf<androidx.webkit.ScriptHandler?>(null) }
+    fun installMuteScript(wv: WebView?) {
+        if (wv == null || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        runCatching { muteScript?.remove() }
+        muteScript = null
+        if (mutedSites.isEmpty()) return
+        val list = org.json.JSONArray(mutedSites.toList()).toString()
+        val js = "(function(){var h=location.hostname.replace(/^www\\./,'');if($list.indexOf(h)>=0)($MUTE_JS)(true);})()"
+        muteScript = runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(wv, js, setOf("*")) }.getOrNull()
+    }
     fun applyMute(view: WebView?, url: String?) {
         val host = siteOf(url)
         if (host.isBlank()) return
@@ -542,6 +552,7 @@ fun BrowserDialog(
         if (host.isBlank()) return
         mutedSites = if (host in mutedSites) mutedSites - host else mutedSites + host
         vm.prefs.mutedSites = mutedSites
+        installMuteScript(webViewRef)
         if (siteOf(activeUrl) == host) applyMute(webViewRef, activeUrl)
         vm.showToast(if (host in mutedSites) "已将 $host 静音" else "已取消 $host 的静音")
     }
@@ -1294,6 +1305,7 @@ fun BrowserDialog(
                                             }
                                             setDownloadListener { url, _, _, _, _ -> openWebLink(ctx, url) }
                                             webViewRef = this
+                                            installMuteScript(this)
                                             loadUrl(activeUrl, webLangHeaders)
                                         }
                                     },
@@ -2512,7 +2524,7 @@ private fun ColumnScope.TabSwitcher(
                 val swipeScope = rememberCoroutineScope()
                 var cardW by remember { mutableIntStateOf(1) }
                 var menu by remember(tab.id) { mutableStateOf(false) }
-                val tabSite = runCatching { android.net.Uri.parse(tab.url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+                val tabSite = siteOf(tab.url)
                 val muted = tabSite.isNotBlank() && tabSite in mutedSites
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                 Box {
@@ -2666,6 +2678,9 @@ private fun openAppLink(ctx: android.content.Context, url: String, onToast: (Str
 }
 
 /** 取出页面上要翻译的文字（跳过脚本、样式、代码），节点存在 window.__agr 里；已翻过的取原文。返回 JSON 数组。 */
+/** 网址的网站名（去掉 www.），静音按它记 */
+private fun siteOf(u: String?) = runCatching { android.net.Uri.parse(u ?: "").host.orEmpty().removePrefix("www.") }.getOrDefault("")
+
 /** WebView 上记“这个页面是否被我们静音过”的 tag key（取消静音时只在静音过的页面上跑脚本） */
 private const val R_MUTE_TAG = 0x7A6E0001
 
@@ -2673,7 +2688,7 @@ private const val R_MUTE_TAG = 0x7A6E0001
  * 网站静音：把页面里的视频、音频设成静音，之后新出现的、开始播放的也一样。
  * 只恢复被我们静音的那些（网页自己静音播放的视频不会被打开声音）。
  */
-private const val MUTE_JS = """function(on){window.__agMuted=on;var f=function(e){try{if(on){if(!e.muted){e.muted=true;e.__agm=1;}}else if(e.__agm){e.muted=false;e.__agm=0;}}catch(_){}};document.querySelectorAll('video,audio').forEach(f);if(!window.__agMuteHook){window.__agMuteHook=1;document.addEventListener('play',function(e){var t=e.target;if(window.__agMuted&&t&&!t.muted&&'muted' in t){t.muted=true;t.__agm=1;}},true);new MutationObserver(function(){if(window.__agMuted)document.querySelectorAll('video,audio').forEach(function(e){if(!e.muted){e.muted=true;e.__agm=1;}});}).observe(document.documentElement,{childList:true,subtree:true});}}"""
+private const val MUTE_JS = """function(on){window.__agMuted=on;var f=function(e){try{if(on){if(!e.muted){e.muted=true;e.__agm=1;}}else if(e.__agm){e.muted=false;e.__agm=0;}}catch(_){}};document.querySelectorAll('video,audio').forEach(f);if(!window.__agMuteHook){window.__agMuteHook=1;document.addEventListener('play',function(e){var t=e.target;if(window.__agMuted&&t&&!t.muted&&'muted' in t){t.muted=true;t.__agm=1;}},true);new MutationObserver(function(){if(window.__agMuted)document.querySelectorAll('video,audio').forEach(function(e){if(!e.muted){e.muted=true;e.__agm=1;}});}).observe(document,{childList:true,subtree:true});}}"""
 
 private const val PAGE_TEXT_JS = """(function(){var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentElement;if(!p)return 2;var t=p.tagName;if(t==='SCRIPT'||t==='STYLE'||t==='NOSCRIPT'||t==='CODE'||t==='PRE'||t==='TEXTAREA')return 2;var v=n.__o!=null?n.__o:n.nodeValue;if(!v||v.trim().length<2)return 2;return 1;}});var a=[],n;window.__agr=[];while((n=w.nextNode())&&a.length<3000){window.__agr.push(n);a.push((n.__o!=null?n.__o:n.nodeValue).trim());}return JSON.stringify(a);})()"""
 

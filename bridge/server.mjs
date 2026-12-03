@@ -2639,20 +2639,19 @@ async function listConnectors() {
   const [pr, st] = await Promise.all([rpc('GetAllPlugins', {}), freshJetbox().catch(() => null)]);
   const jbPlugins = st?.userConfig?.plugins || {};
   const out = [];
-  for (const pl of (pr.plugins || [])) {
-    if (pl.isBuiltin) continue; // 内置插件（如 Swarm）不算你装的
-    const key = pl.name || '';
-    if (!key) continue;
+  const mine = (pr.plugins || []).filter(pl => !pl.isBuiltin && pl.name); // 内置插件（如 Swarm）不算你装的
+  // 各插件的登录状态同时查（一个个查要等很久）
+  const auths = await Promise.all(mine.map(pl =>
+    rpc('ListPluginAuthProviders', { plugin: pl.name }, 8000).then(r => r.providers || []).catch(() => [])));
+  for (const [n, pl] of mine.entries()) {
+    const key = pl.name;
     const cfg = jbPlugins[key] || {};
-    let auth = [];
-    try { auth = (await rpc('ListPluginAuthProviders', { plugin: key }, 8000)).providers || []; } catch {}
-    const logo = String(pl.logo || '');
+    const auth = auths[n];
     out.push({
       key, kind: 'plugin',
       name: pl.displayName || key,
       description: pl.description || '',
-      // 插件目录里的本地图标：由 /api/logo 从电脑上读出来
-      logo: /^https?:\/\//.test(logo) ? logo : (logo ? `plugin-logo:${key}` : ''),
+      logo: logoRef(pl.logo), // 本地图标由 /api/logo 的 file-logo: 读
       enabled: (cfg.enabled ?? pl.userConfig?.enabled) !== false,
       connected: auth.length ? auth.some(a => a.connected) : null,
       account: auth.map(a => a.identity).filter(Boolean)[0] || '',
@@ -3280,20 +3279,6 @@ async function dl(){
         const ext = f.split('.').pop().toLowerCase();
         const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', gif: 'image/gif' }[ext];
         if (!type || !f.toLowerCase().startsWith(base.toLowerCase() + sep) || !existsSync(f)) return send(res, 404, { error: 'no image' });
-        const data = readFileSync(f);
-        res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length, 'Cache-Control': 'max-age=86400' });
-        return res.end(data);
-      }
-      const pl = /^plugin-logo:([\w.@-]+)$/.exec(u);
-      if (pl) { // 已安装插件目录里的图标文件
-        const st = jetbox || await freshJetbox().catch(() => null);
-        const dir = st?.userConfig?.plugins?.[pl[1]]?.installDir || join(process.env.USERPROFILE || '', '.gemini', 'config', 'plugins', pl[1]);
-        let rel = '';
-        try { rel = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')).logo || ''; } catch {}
-        const f = rel ? join(dir, rel) : '';
-        if (!f || !f.startsWith(dir) || !existsSync(f)) return send(res, 404, { error: 'no image' });
-        const ext = f.split('.').pop().toLowerCase();
-        const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', gif: 'image/gif' }[ext] || 'application/octet-stream';
         const data = readFileSync(f);
         res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length, 'Cache-Control': 'max-age=86400' });
         return res.end(data);

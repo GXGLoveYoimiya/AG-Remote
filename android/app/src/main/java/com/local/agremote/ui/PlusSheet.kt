@@ -98,7 +98,6 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
     val skills by vm.skills.collectAsState()
     val mcp by vm.mcp.collectAsState()
     val connectors by vm.connectors.collectAsState()
-    val customizations by vm.customizations.collectAsState()
     val rules by vm.rules.collectAsState()
     // 同电脑端 Customizations：自己装的 / 内置的单独列；插件自带的归到插件名下（点开插件才显示）
     val ownSkills = remember(skills) { skills.filter { it.plugin.isBlank() && it.slash } }
@@ -107,7 +106,7 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
     var openGroup by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableStateOf("main") }
     var skillsTr by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.loadExtras(); vm.loadCustomizations() }
+    LaunchedEffect(Unit) { vm.loadExtras() }
 
     AppBottomSheet(
         onDismissRequest = onClose,
@@ -159,7 +158,7 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                             NavItem(
                                 Icons.Rounded.Extension,
                                 tr("插件"),
-                                connectors?.let { l -> if (l.isEmpty()) tr("未安装") else tr("{0} 个插件").replace("{0}", "${l.count { it.kind == "plugin" }}") /* 列表里还混着插件自带的 MCP 服务，只数插件 */ } ?: "", // 只显示数量，和下面两项一样一行，不把名字全列出来
+                                connectors?.let { l -> if (l.isEmpty()) tr("未安装") else tr("{0} 个插件").replace("{0}", "${l.count { it.kind == "plugin" }}") /* 列表里也有用户自己加的 MCP 服务，只数插件 */ } ?: "", // 只显示数量，和下面两项一样一行，不把名字全列出来
                             ) { page = "plugins" }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                             val skillCount = skills.count { it.slash }
@@ -189,7 +188,6 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                     }
                     "plugins" -> {
                         val list = connectors
-                        // 插件自带的 MCP 服务内部名字是“插件key_服务名”、没有图标：显示成“插件名 · 服务名”，用所属插件的图标
                         when {
                             list == null -> Text(tr("读取中…"), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             list.isEmpty() -> Text(tr("未安装"),
@@ -431,10 +429,9 @@ fun skillGroups(skills: List<com.local.agremote.Skill>, rules: List<com.local.ag
     }.sortedBy { it.name.lowercase() }
 }
 
-@Composable
 fun groupSummary(g: SkillGroup): String = listOfNotNull(
-    if (g.skills.isNotEmpty()) "${g.skills.size} ${tr("技能")}" else null,
-    if (g.rules.isNotEmpty()) "${g.rules.size} ${tr("规则")}" else null,
+    if (g.skills.isNotEmpty()) "${g.skills.size} ${I18n.t("技能")}" else null,
+    if (g.rules.isNotEmpty()) "${g.rules.size} ${I18n.t("规则")}" else null,
 ).joinToString(" · ")
 
 /** 技能 / 规则的图标：有 logo 用 logo（插件技能就是插件的图标），内置技能用它自带的图标名，都没有用默认图标 */
@@ -465,7 +462,6 @@ fun namedIcon(name: String): ImageVector? = when (name) {
     "cmd:/schedule" -> Icons.Rounded.Schedule
     "cmd:/learn" -> Icons.Rounded.School
     "cmd:/compact" -> Icons.Rounded.Compress
-    "" -> null
     else -> null
 }
 

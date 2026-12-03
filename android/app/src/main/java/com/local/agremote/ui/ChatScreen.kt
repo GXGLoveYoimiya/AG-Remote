@@ -2523,7 +2523,6 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val atts by vm.attachments.collectAsState()
     val mentions by vm.mentions.collectAsState()
     val slashChips by vm.slashChips.collectAsState()
-    val allSkills by vm.skills.collectAsState()
     var plus by remember { mutableStateOf(false) }
     fun picked(uris: List<android.net.Uri>) { if (uris.isNotEmpty()) { plus = false; vm.addFromUris(uris) } }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2685,10 +2684,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                     slashSkills.filter { it.plugin.isBlank() && it.name.lowercase() !in builtinNames }.forEach { add(skillHint(it)) }
                     rules.filter { it.plugin.isBlank() }.forEach { add(ruleHint(it)) }
                     skillGroups(skills, rules).forEach { g ->
-                        add(HintItem("group_${g.key}", g.name, listOfNotNull(
-                            if (g.skills.isNotEmpty()) "${g.skills.size} ${I18n.t("技能")}" else null,
-                            if (g.rules.isNotEmpty()) "${g.rules.size} ${I18n.t("规则")}" else null).joinToString(" · "),
-                            "", logo = g.logo, showIcon = true, group = g.key))
+                        add(HintItem("group_${g.key}", g.name, groupSummary(g), "", logo = g.logo, showIcon = true, group = g.key))
                         if (openGroup == g.key) {
                             g.skills.forEach { add(skillHint(it, true)) }
                             g.rules.forEach { add(ruleHint(it, true)) }
@@ -2715,7 +2711,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         logo = c.logo, showIcon = true))
                 }
                 skills.filter { sk ->
-                    triggerQuery.isBlank() || normQuery(sk.name).contains(triggerQuery) || normQuery(sk.description).contains(triggerQuery)
+                    triggerQuery.isBlank() || normQuery(sk.name).contains(triggerQuery) || normQuery(sk.pluginName).contains(triggerQuery)
                 }.forEach { sk ->
                     add(HintItem("askill_${sk.plugin}_${sk.name}", "@${sk.name}", sk.description, "@${sk.name} ", logo = sk.logo, icon = sk.icon, showIcon = true))
                 }
@@ -2942,7 +2938,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                 if ((mentions.isNotEmpty() || slashChips.isNotEmpty()) && !voiceActive) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, end = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        slashChips.forEach { cmd -> SlashChip(cmd, vm, allSkills.firstOrNull { "/${it.name}" == cmd }
+                        slashChips.forEach { cmd -> SlashChip(cmd, vm, skills.firstOrNull { "/${it.name}" == cmd }
                             ?: SLASH_COMMANDS.firstOrNull { it.cmd == cmd }?.let { com.local.agremote.Skill(it.cmd.drop(1), "", true, icon = "cmd:${it.cmd}") }) { vm.removeSlashChip(cmd) } }
                         mentions.forEach { c -> MentionChip(vm, c.name, c.logo) { vm.removeMention(c) } }
                     }
