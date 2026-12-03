@@ -777,7 +777,7 @@ function listDiskConversations() {
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
     const rows = db.prepare(`
-      SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, nesting_depth
+      SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, nesting_depth, project_id, last_user_input_time, group_id
       FROM conversation_summaries
       WHERE (parent_conversation_id = '' OR parent_conversation_id IS NULL) AND nesting_depth = 0
       ORDER BY last_modified_time DESC
@@ -797,7 +797,7 @@ function listDiskConversations() {
         status: 'idle',
         steps: Number(row.step_count) || 0,
         updated,
-        lastPrompt: updated,
+        lastPrompt: normIso(row.last_user_input_time) || updated,
         created: updated,
         workspace: ws,
         pinned: !!a.pinned,
@@ -805,8 +805,10 @@ function listDiskConversations() {
         unread: isUnread(a, updated),
         waiting: false,
         permissionPreset: a.permissionPreset || '',
-        groupId: a.groupId || '',
+        groupId: a.groupId || String(row.group_id || ''),
         isAutomation: false,
+        // 电脑端重启后还没加载进内存的对话：所属项目从硬盘索引里读（不然项目列表会是空的）
+        projectId: row.project_id && row.project_id !== 'outside-of-project' ? String(row.project_id) : '',
       });
     }
     diskConvCache = { mtime, at: Date.now(), data: out };

@@ -120,8 +120,10 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
     val groups by vm.groups.collectAsState()
     val groupNameMap = remember(groups) { groups.associate { it.id to it.name } }
     val active = list.filter { !it.archived }
-    val sidecarConvIds = remember(projects) {
-        projects.filter { it.sidecar }.flatMapTo(HashSet()) { it.conversations }
+    // 自动化开的对话：在自动化项目的对话记录里，或者对话自己记的项目是自动化项目
+    val sidecarConvIds = remember(projects, list) {
+        val sidecarIds = projects.filter { it.sidecar }.mapTo(HashSet()) { it.id }
+        projects.filter { it.sidecar }.flatMapTo(HashSet()) { it.conversations } + list.filter { it.projectId in sidecarIds }.map { it.id }
     }
     fun convsOf(p: com.local.agremote.Project) = active.filter { it.id in p.conversations || (it.projectId.isNotBlank() && it.projectId == p.id) }
     // 同电脑端：普通项目都显示；自动化项目只在里面有对话时显示
