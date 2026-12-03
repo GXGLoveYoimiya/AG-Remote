@@ -1,10 +1,10 @@
-<p align="center"><img src="bridge/app-icon.svg" width="96" alt=""></p>
+<p align="center"><img src="../../bridge/app-icon.svg" width="96" alt=""></p>
 
 <h1 align="center">AG Remote</h1>
 
 <p align="center">PC의 Antigravity를 스마트폰 네이티브 앱으로 원격 사용</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="../../README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > 비공식 프로젝트이며 Google과 무관합니다. Antigravity가 로컬에서 제공하는 내부 비공개 API를 호출하므로 Antigravity 업데이트에 따라 함께 수정이 필요할 수 있습니다. 본 프로젝트는 개인 네트워크를 통해 본인 PC에 설치된 정품 Antigravity를 개인적으로 원격 제어하는 용도로만 사용할 수 있으며, API 리버스 프록시, 다중 계정 공유 또는 어떠한 상업적 용도도 지원하거나 허용하지 않습니다.
 
@@ -12,43 +12,43 @@
 
 **대화**
 
-<p><img src="docs/screenshots/v1.4/home.jpg" width="160" alt="홈">
-<img src="docs/screenshots/v1.4/voice-chat.jpg" width="160" alt="음성 통화 기록">
-<img src="docs/screenshots/v1.4/live-voice.jpg" width="160" alt="실시간 음성">
-<img src="docs/screenshots/v1.4/math.jpg" width="160" alt="수식">
-<img src="docs/screenshots/v1.4/models.jpg" width="160" alt="모델 선택">
-<img src="docs/screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/v1.4/thinking.jpg" width="160" alt="사고 수준"></p>
+<p><img src="../screenshots/v1.4/home.jpg" width="160" alt="홈">
+<img src="../screenshots/v1.4/voice-chat.jpg" width="160" alt="음성 통화 기록">
+<img src="../screenshots/v1.4/live-voice.jpg" width="160" alt="실시간 음성">
+<img src="../screenshots/v1.4/math.jpg" width="160" alt="수식">
+<img src="../screenshots/v1.4/models.jpg" width="160" alt="모델 선택">
+<img src="../screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="../screenshots/v1.4/thinking.jpg" width="160" alt="사고 수준"></p>
 
 **입력**
 
-<p><img src="docs/screenshots/v1.4/attach.jpg" width="160" alt="대화에 추가">
-<img src="docs/screenshots/v1.4/slash.jpg" width="160" alt="슬래시 명령">
-<img src="docs/screenshots/v1.4/mention.jpg" width="160" alt="멘션"></p>
+<p><img src="../screenshots/v1.4/attach.jpg" width="160" alt="대화에 추가">
+<img src="../screenshots/v1.4/slash.jpg" width="160" alt="슬래시 명령">
+<img src="../screenshots/v1.4/mention.jpg" width="160" alt="멘션"></p>
 
 **사이드바와 자동화**
 
-<p><img src="docs/screenshots/v1.4/drawer.jpg" width="160" alt="사이드바">
-<img src="docs/screenshots/v1.4/new-automation.jpg" width="160" alt="새 자동화"></p>
+<p><img src="../screenshots/v1.4/drawer.jpg" width="160" alt="사이드바">
+<img src="../screenshots/v1.4/new-automation.jpg" width="160" alt="새 자동화"></p>
 
 **브라우저와 PC 실시간 화면**
 
-<p><img src="docs/screenshots/v1.4/browser.jpg" width="160" alt="브라우저">
-<img src="docs/screenshots/v1.4/tab-menu.jpg" width="160" alt="탭 메뉴">
-<img src="docs/screenshots/v1.4/pc-live.jpg" width="160" alt="PC 실시간 화면"></p>
+<p><img src="../screenshots/v1.4/browser.jpg" width="160" alt="브라우저">
+<img src="../screenshots/v1.4/tab-menu.jpg" width="160" alt="탭 메뉴">
+<img src="../screenshots/v1.4/pc-live.jpg" width="160" alt="PC 실시간 화면"></p>
 
 **설정**
 
-<p><img src="docs/screenshots/v1.4/settings.jpg" width="160" alt="설정">
-<img src="docs/screenshots/v1.4/settings-2.jpg" width="160" alt="설정">
-<img src="docs/screenshots/v1.4/usage.jpg" width="160" alt="사용량">
-<img src="docs/screenshots/v1.4/voice-settings.jpg" width="160" alt="실시간 음성 설정">
-<img src="docs/screenshots/v1.4/notifications.jpg" width="160" alt="알림">
-<img src="docs/screenshots/v1.4/sandbox.jpg" width="160" alt="샌드박스 모드">
-<img src="docs/screenshots/v1.4/link-open.jpg" width="160" alt="링크 열기 방식">
-<img src="docs/screenshots/v1.4/theme.jpg" width="160" alt="테마와 색상">
-<img src="docs/screenshots/v1.4/font.jpg" width="160" alt="글꼴">
-<img src="docs/screenshots/v1.4/language.jpg" width="160" alt="언어"></p>
+<p><img src="../screenshots/v1.4/settings.jpg" width="160" alt="설정">
+<img src="../screenshots/v1.4/settings-2.jpg" width="160" alt="설정">
+<img src="../screenshots/v1.4/usage.jpg" width="160" alt="사용량">
+<img src="../screenshots/v1.4/voice-settings.jpg" width="160" alt="실시간 음성 설정">
+<img src="../screenshots/v1.4/notifications.jpg" width="160" alt="알림">
+<img src="../screenshots/v1.4/sandbox.jpg" width="160" alt="샌드박스 모드">
+<img src="../screenshots/v1.4/link-open.jpg" width="160" alt="링크 열기 방식">
+<img src="../screenshots/v1.4/theme.jpg" width="160" alt="테마와 색상">
+<img src="../screenshots/v1.4/font.jpg" width="160" alt="글꼴">
+<img src="../screenshots/v1.4/language.jpg" width="160" alt="언어"></p>
 
 ## 소개
 
@@ -110,7 +110,7 @@ AG Remote를 사용하면 스마트폰에서 PC의 Antigravity를 쓸 수 있습
 
 ## 설치
 
-1. [Releases](../../releases)에서 `AGRemote-PC.zip`을 다운로드해 압축을 풀고 `install.cmd`를 두 번 클릭합니다.
+1. [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases)에서 `AGRemote-PC.zip`을 다운로드해 압축을 풀고 `install.cmd`를 두 번 클릭합니다.
    - `%LOCALAPPDATA%\AGRemote`에 설치되며 관리자 권한이 필요하지 않습니다.
    - Tailscale 주소만 허용하는 방화벽 규칙을 추가할 때만 권한 확인 창이 한 번 뜹니다.
    - Node.js가 내장되어 있어 별도로 설치할 필요가 없습니다.
@@ -149,4 +149,4 @@ GXGLoveYoimiya가 주도하고 Claude(Anthropic) 및 Gemini(Google, Antigravity 
 
 ## 라이선스
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](../../LICENSE)

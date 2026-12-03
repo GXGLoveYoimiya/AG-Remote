@@ -1,10 +1,10 @@
-<p align="center"><img src="bridge/app-icon.svg" width="96" alt=""></p>
+<p align="center"><img src="../../bridge/app-icon.svg" width="96" alt=""></p>
 
 <h1 align="center">AG Remote</h1>
 
 <p align="center">Pilotez Antigravity sur votre PC à distance depuis une application Android native</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <b>Français</b> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="../../README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <b>Français</b> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > Projet non officiel, sans lien avec Google. Il s'appuie sur l'API locale interne fournie par Antigravity, qui peut nécessiter des adaptations après une mise à jour d'Antigravity. Ce projet est uniquement destiné au contrôle à distance personnel d'une installation officielle d'Antigravity sur votre propre PC via un réseau privé ; il ne prend pas en charge et n'autorise pas le proxy inverse d'API, le partage de compte ou tout usage commercial.
 
@@ -12,43 +12,43 @@
 
 **Discussion**
 
-<p><img src="docs/screenshots/v1.4/home.jpg" width="160" alt="Accueil">
-<img src="docs/screenshots/v1.4/voice-chat.jpg" width="160" alt="Discussion avec appel vocal">
-<img src="docs/screenshots/v1.4/live-voice.jpg" width="160" alt="Voix en temps réel">
-<img src="docs/screenshots/v1.4/math.jpg" width="160" alt="Formules">
-<img src="docs/screenshots/v1.4/models.jpg" width="160" alt="Choix du modèle">
-<img src="docs/screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/v1.4/thinking.jpg" width="160" alt="Niveau de réflexion"></p>
+<p><img src="../screenshots/v1.4/home.jpg" width="160" alt="Accueil">
+<img src="../screenshots/v1.4/voice-chat.jpg" width="160" alt="Discussion avec appel vocal">
+<img src="../screenshots/v1.4/live-voice.jpg" width="160" alt="Voix en temps réel">
+<img src="../screenshots/v1.4/math.jpg" width="160" alt="Formules">
+<img src="../screenshots/v1.4/models.jpg" width="160" alt="Choix du modèle">
+<img src="../screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="../screenshots/v1.4/thinking.jpg" width="160" alt="Niveau de réflexion"></p>
 
 **Saisie**
 
-<p><img src="docs/screenshots/v1.4/attach.jpg" width="160" alt="Ajouter à la discussion">
-<img src="docs/screenshots/v1.4/slash.jpg" width="160" alt="Commandes slash">
-<img src="docs/screenshots/v1.4/mention.jpg" width="160" alt="Mentions"></p>
+<p><img src="../screenshots/v1.4/attach.jpg" width="160" alt="Ajouter à la discussion">
+<img src="../screenshots/v1.4/slash.jpg" width="160" alt="Commandes slash">
+<img src="../screenshots/v1.4/mention.jpg" width="160" alt="Mentions"></p>
 
 **Barre latérale et automatisations**
 
-<p><img src="docs/screenshots/v1.4/drawer.jpg" width="160" alt="Barre latérale">
-<img src="docs/screenshots/v1.4/new-automation.jpg" width="160" alt="Nouvelle automatisation"></p>
+<p><img src="../screenshots/v1.4/drawer.jpg" width="160" alt="Barre latérale">
+<img src="../screenshots/v1.4/new-automation.jpg" width="160" alt="Nouvelle automatisation"></p>
 
 **Navigateur et vue en direct du PC**
 
-<p><img src="docs/screenshots/v1.4/browser.jpg" width="160" alt="Navigateur">
-<img src="docs/screenshots/v1.4/tab-menu.jpg" width="160" alt="Menu d'onglet">
-<img src="docs/screenshots/v1.4/pc-live.jpg" width="160" alt="Vue en direct du PC"></p>
+<p><img src="../screenshots/v1.4/browser.jpg" width="160" alt="Navigateur">
+<img src="../screenshots/v1.4/tab-menu.jpg" width="160" alt="Menu d'onglet">
+<img src="../screenshots/v1.4/pc-live.jpg" width="160" alt="Vue en direct du PC"></p>
 
 **Paramètres**
 
-<p><img src="docs/screenshots/v1.4/settings.jpg" width="160" alt="Paramètres">
-<img src="docs/screenshots/v1.4/settings-2.jpg" width="160" alt="Paramètres">
-<img src="docs/screenshots/v1.4/usage.jpg" width="160" alt="Utilisation">
-<img src="docs/screenshots/v1.4/voice-settings.jpg" width="160" alt="Réglages de la voix en temps réel">
-<img src="docs/screenshots/v1.4/notifications.jpg" width="160" alt="Notifications">
-<img src="docs/screenshots/v1.4/sandbox.jpg" width="160" alt="Mode sandbox">
-<img src="docs/screenshots/v1.4/link-open.jpg" width="160" alt="Ouvrir les liens avec">
-<img src="docs/screenshots/v1.4/theme.jpg" width="160" alt="Thème et couleurs">
-<img src="docs/screenshots/v1.4/font.jpg" width="160" alt="Police">
-<img src="docs/screenshots/v1.4/language.jpg" width="160" alt="Langue"></p>
+<p><img src="../screenshots/v1.4/settings.jpg" width="160" alt="Paramètres">
+<img src="../screenshots/v1.4/settings-2.jpg" width="160" alt="Paramètres">
+<img src="../screenshots/v1.4/usage.jpg" width="160" alt="Utilisation">
+<img src="../screenshots/v1.4/voice-settings.jpg" width="160" alt="Réglages de la voix en temps réel">
+<img src="../screenshots/v1.4/notifications.jpg" width="160" alt="Notifications">
+<img src="../screenshots/v1.4/sandbox.jpg" width="160" alt="Mode sandbox">
+<img src="../screenshots/v1.4/link-open.jpg" width="160" alt="Ouvrir les liens avec">
+<img src="../screenshots/v1.4/theme.jpg" width="160" alt="Thème et couleurs">
+<img src="../screenshots/v1.4/font.jpg" width="160" alt="Police">
+<img src="../screenshots/v1.4/language.jpg" width="160" alt="Langue"></p>
 
 ## Présentation
 
@@ -110,7 +110,7 @@ Le téléphone et le PC communiquent via [Tailscale](https://tailscale.com/), sa
 
 ## Installation
 
-1. Téléchargez `AGRemote-PC.zip` depuis [Releases](../../releases), extrayez-le puis double-cliquez sur `install.cmd`.
+1. Téléchargez `AGRemote-PC.zip` depuis [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases), extrayez-le puis double-cliquez sur `install.cmd`.
    - S'installe dans `%LOCALAPPDATA%\AGRemote`, sans droits d'administrateur.
    - Demande une élévation une seule fois pour ajouter une règle de pare-feu n'autorisant que les adresses Tailscale.
    - Node.js est inclus : aucune installation séparée n'est requise.
@@ -149,4 +149,4 @@ Projet mené par GXGLoveYoimiya, écrit avec l'aide de Claude (Anthropic) et Gem
 
 ## Licence
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](../../LICENSE)

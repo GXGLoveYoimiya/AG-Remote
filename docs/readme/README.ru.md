@@ -1,10 +1,10 @@
-<p align="center"><img src="bridge/app-icon.svg" width="96" alt=""></p>
+<p align="center"><img src="../../bridge/app-icon.svg" width="96" alt=""></p>
 
 <h1 align="center">AG Remote</h1>
 
 <p align="center">Управляйте Antigravity на ПК удалённо через нативное Android-приложение</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>Русский</b> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="../../README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>Русский</b> · <a href="README.pt.md">Português</a></p>
 
 > Неофициальный проект, не связанный с Google. Он использует локальный внутренний интерфейс Antigravity, поэтому после обновлений Antigravity может требоваться адаптация. Проект предназначен исключительно для личного удалённого управления лицензионным Antigravity на собственном ПК по частной сети; обратное проксирование API, совместное использование аккаунта несколькими лицами и любое коммерческое применение не поддерживаются и запрещены.
 
@@ -12,43 +12,43 @@
 
 **Чат**
 
-<p><img src="docs/screenshots/v1.4/home.jpg" width="160" alt="Главная">
-<img src="docs/screenshots/v1.4/voice-chat.jpg" width="160" alt="Чат с голосовым звонком">
-<img src="docs/screenshots/v1.4/live-voice.jpg" width="160" alt="Голос в реальном времени">
-<img src="docs/screenshots/v1.4/math.jpg" width="160" alt="Формулы">
-<img src="docs/screenshots/v1.4/models.jpg" width="160" alt="Выбор модели">
-<img src="docs/screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/v1.4/thinking.jpg" width="160" alt="Уровень размышления"></p>
+<p><img src="../screenshots/v1.4/home.jpg" width="160" alt="Главная">
+<img src="../screenshots/v1.4/voice-chat.jpg" width="160" alt="Чат с голосовым звонком">
+<img src="../screenshots/v1.4/live-voice.jpg" width="160" alt="Голос в реальном времени">
+<img src="../screenshots/v1.4/math.jpg" width="160" alt="Формулы">
+<img src="../screenshots/v1.4/models.jpg" width="160" alt="Выбор модели">
+<img src="../screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="../screenshots/v1.4/thinking.jpg" width="160" alt="Уровень размышления"></p>
 
 **Ввод**
 
-<p><img src="docs/screenshots/v1.4/attach.jpg" width="160" alt="Добавить в чат">
-<img src="docs/screenshots/v1.4/slash.jpg" width="160" alt="Слэш-команды">
-<img src="docs/screenshots/v1.4/mention.jpg" width="160" alt="Упоминания"></p>
+<p><img src="../screenshots/v1.4/attach.jpg" width="160" alt="Добавить в чат">
+<img src="../screenshots/v1.4/slash.jpg" width="160" alt="Слэш-команды">
+<img src="../screenshots/v1.4/mention.jpg" width="160" alt="Упоминания"></p>
 
 **Боковая панель и автоматизации**
 
-<p><img src="docs/screenshots/v1.4/drawer.jpg" width="160" alt="Боковая панель">
-<img src="docs/screenshots/v1.4/new-automation.jpg" width="160" alt="Новая автоматизация"></p>
+<p><img src="../screenshots/v1.4/drawer.jpg" width="160" alt="Боковая панель">
+<img src="../screenshots/v1.4/new-automation.jpg" width="160" alt="Новая автоматизация"></p>
 
 **Браузер и трансляция с ПК**
 
-<p><img src="docs/screenshots/v1.4/browser.jpg" width="160" alt="Браузер">
-<img src="docs/screenshots/v1.4/tab-menu.jpg" width="160" alt="Меню вкладки">
-<img src="docs/screenshots/v1.4/pc-live.jpg" width="160" alt="Трансляция с ПК"></p>
+<p><img src="../screenshots/v1.4/browser.jpg" width="160" alt="Браузер">
+<img src="../screenshots/v1.4/tab-menu.jpg" width="160" alt="Меню вкладки">
+<img src="../screenshots/v1.4/pc-live.jpg" width="160" alt="Трансляция с ПК"></p>
 
 **Настройки**
 
-<p><img src="docs/screenshots/v1.4/settings.jpg" width="160" alt="Настройки">
-<img src="docs/screenshots/v1.4/settings-2.jpg" width="160" alt="Настройки">
-<img src="docs/screenshots/v1.4/usage.jpg" width="160" alt="Использование">
-<img src="docs/screenshots/v1.4/voice-settings.jpg" width="160" alt="Настройки голоса">
-<img src="docs/screenshots/v1.4/notifications.jpg" width="160" alt="Уведомления">
-<img src="docs/screenshots/v1.4/sandbox.jpg" width="160" alt="Режим песочницы">
-<img src="docs/screenshots/v1.4/link-open.jpg" width="160" alt="Открывать ссылки">
-<img src="docs/screenshots/v1.4/theme.jpg" width="160" alt="Тема и цвета">
-<img src="docs/screenshots/v1.4/font.jpg" width="160" alt="Шрифт">
-<img src="docs/screenshots/v1.4/language.jpg" width="160" alt="Язык"></p>
+<p><img src="../screenshots/v1.4/settings.jpg" width="160" alt="Настройки">
+<img src="../screenshots/v1.4/settings-2.jpg" width="160" alt="Настройки">
+<img src="../screenshots/v1.4/usage.jpg" width="160" alt="Использование">
+<img src="../screenshots/v1.4/voice-settings.jpg" width="160" alt="Настройки голоса">
+<img src="../screenshots/v1.4/notifications.jpg" width="160" alt="Уведомления">
+<img src="../screenshots/v1.4/sandbox.jpg" width="160" alt="Режим песочницы">
+<img src="../screenshots/v1.4/link-open.jpg" width="160" alt="Открывать ссылки">
+<img src="../screenshots/v1.4/theme.jpg" width="160" alt="Тема и цвета">
+<img src="../screenshots/v1.4/font.jpg" width="160" alt="Шрифт">
+<img src="../screenshots/v1.4/language.jpg" width="160" alt="Язык"></p>
 
 ## Что это
 
@@ -110,7 +110,7 @@ AG Remote позволяет пользоваться Antigravity с телеф�
 
 ## Установка
 
-1. Скачайте `AGRemote-PC.zip` из [Releases](../../releases), распакуйте и дважды кликните по `install.cmd`.
+1. Скачайте `AGRemote-PC.zip` из [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases), распакуйте и дважды кликните по `install.cmd`.
    - Установка выполняется в `%LOCALAPPDATA%\AGRemote` без прав администратора.
    - Повышение прав запрашивается один раз — только для правила брандмауэра, разрешающего адреса Tailscale.
    - Node.js уже входит в комплект, ставить его отдельно не нужно.
@@ -149,4 +149,4 @@ AG Remote позволяет пользоваться Antigravity с телеф�
 
 ## Лицензия
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](../../LICENSE)

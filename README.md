@@ -4,7 +4,7 @@
 
 <p align="center">用手机原生 App 远程使用电脑上的 Antigravity</p>
 
-<p align="center"><b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><b>简体中文</b> · <a href="docs/readme/README.zh-TW.md">繁體中文（台灣）</a> · <a href="docs/readme/README.zh-HK.md">繁體中文（香港）</a> · <a href="docs/readme/README.ja.md">日本語</a> · <a href="docs/readme/README.en.md">English</a> · <a href="docs/readme/README.ko.md">한국어</a> · <a href="docs/readme/README.es.md">Español</a> · <a href="docs/readme/README.fr.md">Français</a> · <a href="docs/readme/README.de.md">Deutsch</a> · <a href="docs/readme/README.ru.md">Русский</a> · <a href="docs/readme/README.pt.md">Português</a></p>
 
 > 非官方项目，与 Google 无关。它调用的是 Antigravity 在本机提供的内部接口，Antigravity 更新后可能需要跟着适配。本项目仅用于个人通过私人网络远程控制自己电脑上已安装的正版 Antigravity，不支持也不允许用于 API 反代、多人共享账号或任何商业用途。
 
@@ -110,7 +110,7 @@ AG Remote 让你在手机上使用电脑里的 Antigravity：看 agent 干活、
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载 `AGRemote-PC.zip`，解压后双击 `install.cmd`。
+1. 从 [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) 下载 `AGRemote-PC.zip`，解压后双击 `install.cmd`。
    - 会安装到 `%LOCALAPPDATA%\AGRemote`，不需要管理员权限。
    - 只为添加防火墙规则弹一次授权，规则只放行 Tailscale 地址。
    - 自带 Node.js，不用另外安装。

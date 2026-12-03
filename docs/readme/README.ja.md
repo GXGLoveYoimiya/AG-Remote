@@ -1,10 +1,10 @@
-<p align="center"><img src="bridge/app-icon.svg" width="96" alt=""></p>
+<p align="center"><img src="../../bridge/app-icon.svg" width="96" alt=""></p>
 
 <h1 align="center">AG Remote</h1>
 
 <p align="center">PC 上の Antigravity をスマホのネイティブアプリからリモート操作</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <b>日本語</b> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="../../README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <b>日本語</b> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > 非公式プロジェクトであり、Google とは無関係です。Antigravity がローカルで提供する非公開の内部 API を利用しているため、Antigravity のアップデートに伴い追従対応が必要になる場合があります。本プロジェクトは、個人のプライベートネットワーク経由で自身の PC にインストールされた正規の Antigravity をリモート操作することのみを目的としており、API のリバースプロキシ、複数人でのアカウント共有、その他いかなる商用利用にも対応せず、許可もしません。
 
@@ -12,43 +12,43 @@
 
 **会話**
 
-<p><img src="docs/screenshots/v1.4/home.jpg" width="160" alt="ホーム">
-<img src="docs/screenshots/v1.4/voice-chat.jpg" width="160" alt="音声通話の記録">
-<img src="docs/screenshots/v1.4/live-voice.jpg" width="160" alt="リアルタイム音声">
-<img src="docs/screenshots/v1.4/math.jpg" width="160" alt="数式">
-<img src="docs/screenshots/v1.4/models.jpg" width="160" alt="モデル選択">
-<img src="docs/screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/v1.4/thinking.jpg" width="160" alt="思考レベル"></p>
+<p><img src="../screenshots/v1.4/home.jpg" width="160" alt="ホーム">
+<img src="../screenshots/v1.4/voice-chat.jpg" width="160" alt="音声通話の記録">
+<img src="../screenshots/v1.4/live-voice.jpg" width="160" alt="リアルタイム音声">
+<img src="../screenshots/v1.4/math.jpg" width="160" alt="数式">
+<img src="../screenshots/v1.4/models.jpg" width="160" alt="モデル選択">
+<img src="../screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="../screenshots/v1.4/thinking.jpg" width="160" alt="思考レベル"></p>
 
 **入力**
 
-<p><img src="docs/screenshots/v1.4/attach.jpg" width="160" alt="会話に追加">
-<img src="docs/screenshots/v1.4/slash.jpg" width="160" alt="スラッシュコマンド">
-<img src="docs/screenshots/v1.4/mention.jpg" width="160" alt="メンション"></p>
+<p><img src="../screenshots/v1.4/attach.jpg" width="160" alt="会話に追加">
+<img src="../screenshots/v1.4/slash.jpg" width="160" alt="スラッシュコマンド">
+<img src="../screenshots/v1.4/mention.jpg" width="160" alt="メンション"></p>
 
 **サイドバーと自動化**
 
-<p><img src="docs/screenshots/v1.4/drawer.jpg" width="160" alt="サイドバー">
-<img src="docs/screenshots/v1.4/new-automation.jpg" width="160" alt="新しい自動化"></p>
+<p><img src="../screenshots/v1.4/drawer.jpg" width="160" alt="サイドバー">
+<img src="../screenshots/v1.4/new-automation.jpg" width="160" alt="新しい自動化"></p>
 
 **ブラウザと PC ライブビュー**
 
-<p><img src="docs/screenshots/v1.4/browser.jpg" width="160" alt="ブラウザ">
-<img src="docs/screenshots/v1.4/tab-menu.jpg" width="160" alt="タブメニュー">
-<img src="docs/screenshots/v1.4/pc-live.jpg" width="160" alt="PC ライブビュー"></p>
+<p><img src="../screenshots/v1.4/browser.jpg" width="160" alt="ブラウザ">
+<img src="../screenshots/v1.4/tab-menu.jpg" width="160" alt="タブメニュー">
+<img src="../screenshots/v1.4/pc-live.jpg" width="160" alt="PC ライブビュー"></p>
 
 **設定**
 
-<p><img src="docs/screenshots/v1.4/settings.jpg" width="160" alt="設定">
-<img src="docs/screenshots/v1.4/settings-2.jpg" width="160" alt="設定">
-<img src="docs/screenshots/v1.4/usage.jpg" width="160" alt="使用量">
-<img src="docs/screenshots/v1.4/voice-settings.jpg" width="160" alt="リアルタイム音声の設定">
-<img src="docs/screenshots/v1.4/notifications.jpg" width="160" alt="通知">
-<img src="docs/screenshots/v1.4/sandbox.jpg" width="160" alt="サンドボックスモード">
-<img src="docs/screenshots/v1.4/link-open.jpg" width="160" alt="リンクの開き方">
-<img src="docs/screenshots/v1.4/theme.jpg" width="160" alt="テーマと配色">
-<img src="docs/screenshots/v1.4/font.jpg" width="160" alt="フォント">
-<img src="docs/screenshots/v1.4/language.jpg" width="160" alt="言語"></p>
+<p><img src="../screenshots/v1.4/settings.jpg" width="160" alt="設定">
+<img src="../screenshots/v1.4/settings-2.jpg" width="160" alt="設定">
+<img src="../screenshots/v1.4/usage.jpg" width="160" alt="使用量">
+<img src="../screenshots/v1.4/voice-settings.jpg" width="160" alt="リアルタイム音声の設定">
+<img src="../screenshots/v1.4/notifications.jpg" width="160" alt="通知">
+<img src="../screenshots/v1.4/sandbox.jpg" width="160" alt="サンドボックスモード">
+<img src="../screenshots/v1.4/link-open.jpg" width="160" alt="リンクの開き方">
+<img src="../screenshots/v1.4/theme.jpg" width="160" alt="テーマと配色">
+<img src="../screenshots/v1.4/font.jpg" width="160" alt="フォント">
+<img src="../screenshots/v1.4/language.jpg" width="160" alt="言語"></p>
 
 ## 概要
 
@@ -110,7 +110,7 @@ AG Remote を使うと、PC 上の Antigravity をスマホから操作できま
 
 ## インストール
 
-1. [Releases](../../releases) から `AGRemote-PC.zip` をダウンロードして展開し、`install.cmd` をダブルクリックします。
+1. [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) から `AGRemote-PC.zip` をダウンロードして展開し、`install.cmd` をダブルクリックします。
    - `%LOCALAPPDATA%\AGRemote` にインストールされ、管理者権限は不要です。
    - Tailscale のアドレスのみを許可するファイアウォール規則を追加するときだけ、権限確認が 1 回表示されます。
    - Node.js が同梱されているため、別途インストールする必要はありません。
@@ -149,4 +149,4 @@ GXGLoveYoimiya が主導し、Claude（Anthropic）および Gemini（Google、A
 
 ## ライセンス
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](../../LICENSE)

@@ -1,10 +1,10 @@
-<p align="center"><img src="bridge/app-icon.svg" width="96" alt=""></p>
+<p align="center"><img src="../../bridge/app-icon.svg" width="96" alt=""></p>
 
 <h1 align="center">AG Remote</h1>
 
 <p align="center">A native Android remote for Antigravity on your PC</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <b>English</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="../../README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <b>English</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > Unofficial project, not affiliated with Google. It talks to Antigravity's local, undocumented API, which may change between versions. It is intended solely for personal remote control of an official Antigravity installation on your own PC over a private network — not for API reverse proxying, account sharing, or any commercial use.
 
@@ -12,43 +12,43 @@
 
 **Chat**
 
-<p><img src="docs/screenshots/v1.4/home.jpg" width="160" alt="Home">
-<img src="docs/screenshots/v1.4/voice-chat.jpg" width="160" alt="Chat with a voice call">
-<img src="docs/screenshots/v1.4/live-voice.jpg" width="160" alt="Live voice">
-<img src="docs/screenshots/v1.4/math.jpg" width="160" alt="Math">
-<img src="docs/screenshots/v1.4/models.jpg" width="160" alt="Model picker">
-<img src="docs/screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/v1.4/thinking.jpg" width="160" alt="Thinking level"></p>
+<p><img src="../screenshots/v1.4/home.jpg" width="160" alt="Home">
+<img src="../screenshots/v1.4/voice-chat.jpg" width="160" alt="Chat with a voice call">
+<img src="../screenshots/v1.4/live-voice.jpg" width="160" alt="Live voice">
+<img src="../screenshots/v1.4/math.jpg" width="160" alt="Math">
+<img src="../screenshots/v1.4/models.jpg" width="160" alt="Model picker">
+<img src="../screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="../screenshots/v1.4/thinking.jpg" width="160" alt="Thinking level"></p>
 
 **Input**
 
-<p><img src="docs/screenshots/v1.4/attach.jpg" width="160" alt="Add to chat">
-<img src="docs/screenshots/v1.4/slash.jpg" width="160" alt="Slash commands">
-<img src="docs/screenshots/v1.4/mention.jpg" width="160" alt="Mentions"></p>
+<p><img src="../screenshots/v1.4/attach.jpg" width="160" alt="Add to chat">
+<img src="../screenshots/v1.4/slash.jpg" width="160" alt="Slash commands">
+<img src="../screenshots/v1.4/mention.jpg" width="160" alt="Mentions"></p>
 
 **Sidebar and automations**
 
-<p><img src="docs/screenshots/v1.4/drawer.jpg" width="160" alt="Sidebar">
-<img src="docs/screenshots/v1.4/new-automation.jpg" width="160" alt="New automation"></p>
+<p><img src="../screenshots/v1.4/drawer.jpg" width="160" alt="Sidebar">
+<img src="../screenshots/v1.4/new-automation.jpg" width="160" alt="New automation"></p>
 
 **Browser and PC live view**
 
-<p><img src="docs/screenshots/v1.4/browser.jpg" width="160" alt="Browser">
-<img src="docs/screenshots/v1.4/tab-menu.jpg" width="160" alt="Tab menu">
-<img src="docs/screenshots/v1.4/pc-live.jpg" width="160" alt="PC live view"></p>
+<p><img src="../screenshots/v1.4/browser.jpg" width="160" alt="Browser">
+<img src="../screenshots/v1.4/tab-menu.jpg" width="160" alt="Tab menu">
+<img src="../screenshots/v1.4/pc-live.jpg" width="160" alt="PC live view"></p>
 
 **Settings**
 
-<p><img src="docs/screenshots/v1.4/settings.jpg" width="160" alt="Settings">
-<img src="docs/screenshots/v1.4/settings-2.jpg" width="160" alt="Settings">
-<img src="docs/screenshots/v1.4/usage.jpg" width="160" alt="Usage">
-<img src="docs/screenshots/v1.4/voice-settings.jpg" width="160" alt="Live voice settings">
-<img src="docs/screenshots/v1.4/notifications.jpg" width="160" alt="Notifications">
-<img src="docs/screenshots/v1.4/sandbox.jpg" width="160" alt="Sandbox mode">
-<img src="docs/screenshots/v1.4/link-open.jpg" width="160" alt="Open links with">
-<img src="docs/screenshots/v1.4/theme.jpg" width="160" alt="Theme and colors">
-<img src="docs/screenshots/v1.4/font.jpg" width="160" alt="Font">
-<img src="docs/screenshots/v1.4/language.jpg" width="160" alt="Language"></p>
+<p><img src="../screenshots/v1.4/settings.jpg" width="160" alt="Settings">
+<img src="../screenshots/v1.4/settings-2.jpg" width="160" alt="Settings">
+<img src="../screenshots/v1.4/usage.jpg" width="160" alt="Usage">
+<img src="../screenshots/v1.4/voice-settings.jpg" width="160" alt="Live voice settings">
+<img src="../screenshots/v1.4/notifications.jpg" width="160" alt="Notifications">
+<img src="../screenshots/v1.4/sandbox.jpg" width="160" alt="Sandbox mode">
+<img src="../screenshots/v1.4/link-open.jpg" width="160" alt="Open links with">
+<img src="../screenshots/v1.4/theme.jpg" width="160" alt="Theme and colors">
+<img src="../screenshots/v1.4/font.jpg" width="160" alt="Font">
+<img src="../screenshots/v1.4/language.jpg" width="160" alt="Language"></p>
 
 ## What it is
 
@@ -110,7 +110,7 @@ The phone and the PC connect over [Tailscale](https://tailscale.com/); nothing g
 
 ## Install
 
-1. Download `AGRemote-PC.zip` from [Releases](../../releases), unzip it and double-click `install.cmd`.
+1. Download `AGRemote-PC.zip` from [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases), unzip it and double-click `install.cmd`.
    - It installs to `%LOCALAPPDATA%\AGRemote`, with no admin rights needed.
    - It asks for elevation once, only to add a firewall rule that admits Tailscale addresses.
    - Node.js is bundled; you don't need to install it.
@@ -149,4 +149,4 @@ Led by GXGLoveYoimiya, written with help from Claude (Anthropic) and Gemini (Goo
 
 ## License
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](../../LICENSE)

@@ -1,10 +1,10 @@
-<p align="center"><img src="bridge/app-icon.svg" width="96" alt=""></p>
+<p align="center"><img src="../../bridge/app-icon.svg" width="96" alt=""></p>
 
 <h1 align="center">AG Remote</h1>
 
 <p align="center">用手機原生 App 遠端操作電腦上的 Antigravity</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <b>繁體中文（台灣）</b> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="../../README.md">简体中文</a> · <b>繁體中文（台灣）</b> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.en.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > 非官方專案，與 Google 無關。它呼叫的是 Antigravity 在本機提供的內部介面，Antigravity 更新後可能需要跟著調整相容性。本專案僅供個人透過私人網路遠端控制自己電腦上已安裝的正版 Antigravity，不支援也不允許用於 API 反向代理、多人共用帳號或任何商業用途。
 
@@ -12,43 +12,43 @@
 
 **對話**
 
-<p><img src="docs/screenshots/v1.4/home.jpg" width="160" alt="首頁">
-<img src="docs/screenshots/v1.4/voice-chat.jpg" width="160" alt="語音通話紀錄">
-<img src="docs/screenshots/v1.4/live-voice.jpg" width="160" alt="即時語音">
-<img src="docs/screenshots/v1.4/math.jpg" width="160" alt="數學公式">
-<img src="docs/screenshots/v1.4/models.jpg" width="160" alt="選擇模型">
-<img src="docs/screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/v1.4/thinking.jpg" width="160" alt="思考強度"></p>
+<p><img src="../screenshots/v1.4/home.jpg" width="160" alt="首頁">
+<img src="../screenshots/v1.4/voice-chat.jpg" width="160" alt="語音通話紀錄">
+<img src="../screenshots/v1.4/live-voice.jpg" width="160" alt="即時語音">
+<img src="../screenshots/v1.4/math.jpg" width="160" alt="數學公式">
+<img src="../screenshots/v1.4/models.jpg" width="160" alt="選擇模型">
+<img src="../screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="../screenshots/v1.4/thinking.jpg" width="160" alt="思考強度"></p>
 
 **輸入**
 
-<p><img src="docs/screenshots/v1.4/attach.jpg" width="160" alt="新增至對話">
-<img src="docs/screenshots/v1.4/slash.jpg" width="160" alt="斜線指令">
-<img src="docs/screenshots/v1.4/mention.jpg" width="160" alt="提及"></p>
+<p><img src="../screenshots/v1.4/attach.jpg" width="160" alt="新增至對話">
+<img src="../screenshots/v1.4/slash.jpg" width="160" alt="斜線指令">
+<img src="../screenshots/v1.4/mention.jpg" width="160" alt="提及"></p>
 
 **側邊欄與自動化**
 
-<p><img src="docs/screenshots/v1.4/drawer.jpg" width="160" alt="側邊欄">
-<img src="docs/screenshots/v1.4/new-automation.jpg" width="160" alt="新增自動化"></p>
+<p><img src="../screenshots/v1.4/drawer.jpg" width="160" alt="側邊欄">
+<img src="../screenshots/v1.4/new-automation.jpg" width="160" alt="新增自動化"></p>
 
 **瀏覽器與電腦實況**
 
-<p><img src="docs/screenshots/v1.4/browser.jpg" width="160" alt="瀏覽器">
-<img src="docs/screenshots/v1.4/tab-menu.jpg" width="160" alt="分頁選單">
-<img src="docs/screenshots/v1.4/pc-live.jpg" width="160" alt="電腦實況"></p>
+<p><img src="../screenshots/v1.4/browser.jpg" width="160" alt="瀏覽器">
+<img src="../screenshots/v1.4/tab-menu.jpg" width="160" alt="分頁選單">
+<img src="../screenshots/v1.4/pc-live.jpg" width="160" alt="電腦實況"></p>
 
 **設定**
 
-<p><img src="docs/screenshots/v1.4/settings.jpg" width="160" alt="設定">
-<img src="docs/screenshots/v1.4/settings-2.jpg" width="160" alt="設定">
-<img src="docs/screenshots/v1.4/usage.jpg" width="160" alt="用量">
-<img src="docs/screenshots/v1.4/voice-settings.jpg" width="160" alt="即時語音設定">
-<img src="docs/screenshots/v1.4/notifications.jpg" width="160" alt="訊息推播">
-<img src="docs/screenshots/v1.4/sandbox.jpg" width="160" alt="沙盒模式">
-<img src="docs/screenshots/v1.4/link-open.jpg" width="160" alt="連結開啟方式">
-<img src="docs/screenshots/v1.4/theme.jpg" width="160" alt="主題風格與配色">
-<img src="docs/screenshots/v1.4/font.jpg" width="160" alt="字型">
-<img src="docs/screenshots/v1.4/language.jpg" width="160" alt="語言"></p>
+<p><img src="../screenshots/v1.4/settings.jpg" width="160" alt="設定">
+<img src="../screenshots/v1.4/settings-2.jpg" width="160" alt="設定">
+<img src="../screenshots/v1.4/usage.jpg" width="160" alt="用量">
+<img src="../screenshots/v1.4/voice-settings.jpg" width="160" alt="即時語音設定">
+<img src="../screenshots/v1.4/notifications.jpg" width="160" alt="訊息推播">
+<img src="../screenshots/v1.4/sandbox.jpg" width="160" alt="沙盒模式">
+<img src="../screenshots/v1.4/link-open.jpg" width="160" alt="連結開啟方式">
+<img src="../screenshots/v1.4/theme.jpg" width="160" alt="主題風格與配色">
+<img src="../screenshots/v1.4/font.jpg" width="160" alt="字型">
+<img src="../screenshots/v1.4/language.jpg" width="160" alt="語言"></p>
 
 ## 這是什麼
 
@@ -110,7 +110,7 @@ AG Remote 讓你在手機上也能使用電腦裡的 Antigravity：看著 agent 
 
 ## 安裝
 
-1. 從 [Releases](../../releases) 下載 `AGRemote-PC.zip`，解壓縮後雙擊 `install.cmd`。
+1. 從 [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) 下載 `AGRemote-PC.zip`，解壓縮後雙擊 `install.cmd`。
    - 程式會安裝至 `%LOCALAPPDATA%\AGRemote`，不需要系統管理員權限。
    - 僅在新增防火牆規則時會彈出一次權限視窗，規則只放行 Tailscale 位址。
    - 內建 Node.js，無須另外安裝。
@@ -149,4 +149,4 @@ AG Remote 讓你在手機上也能使用電腦裡的 Antigravity：看著 agent 
 
 ## 授權條款
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](../../LICENSE)
