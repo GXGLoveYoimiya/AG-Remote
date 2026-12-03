@@ -2622,7 +2622,18 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val projects by vm.projects.collectAsState()
     val cursorPos = textState.selection.end.coerceIn(0, text.length)
     val beforeCursor = text.substring(0, cursorPos)
-    val tokenStart = beforeCursor.lastIndexOfAny(charArrayOf(' ', '\n', '\t')) + 1
+    // 从光标往前找最近一个在词首的 / 或 @（同一行、不太长），中间可以有空格：搜索时忽略空格
+    val tokenStart = run {
+        val lineStart = beforeCursor.lastIndexOf('\n') + 1
+        var i = beforeCursor.length - 1
+        var found = -1
+        while (i >= lineStart && beforeCursor.length - i <= 40) {
+            val ch = beforeCursor[i]
+            if ((ch == '/' || ch == '@' || ch == '＠') && (i == lineStart || beforeCursor[i - 1].isWhitespace())) { found = i; break }
+            i--
+        }
+        if (found >= 0) found else beforeCursor.lastIndexOfAny(charArrayOf(' ', '\n', '\t')) + 1
+    }
     val activeToken = beforeCursor.substring(tokenStart)
     val triggerChar = when {
         voiceActive || !focused -> null
@@ -2630,7 +2641,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
         activeToken.startsWith("@") || activeToken.startsWith("＠") -> '@'
         else -> null
     }
-    val triggerQuery = if (triggerChar != null) activeToken.drop(1).lowercase() else ""
+    val triggerQuery = if (triggerChar != null) normQuery(activeToken.drop(1)) else ""
     LaunchedEffect(triggerChar) {
         if (triggerChar != null) {
             vm.loadExtras()
@@ -2665,9 +2676,9 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             '/' -> buildList {
                 val slashSkills = skills.filter { it.slash }
                 // Antigravity 自带的指令排最前（按指令名和关键词搜）
-                val builtinCmds = SLASH_COMMANDS.filter { s -> triggerQuery.isBlank() || s.cmd.lowercase().contains(triggerQuery) || s.keywords.lowercase().contains(triggerQuery) }
+                val builtinCmds = SLASH_COMMANDS.filter { s -> triggerQuery.isBlank() || normQuery(s.cmd).contains(triggerQuery) || normQuery(s.keywords).contains(triggerQuery) }
                 builtinCmds.forEach { s ->
-                    add(HintItem("slash_${s.cmd}", s.cmd, I18n.t(s.desc), "${s.cmd} ", slashCmd = s.cmd, icon = "builtin_cmd", showIcon = true))
+                    add(HintItem("slash_${s.cmd}", s.cmd, I18n.t(s.desc), "${s.cmd} ", slashCmd = s.cmd, icon = "cmd:${s.cmd}", showIcon = true))
                 }
                 val builtinNames = SLASH_COMMANDS.map { it.cmd.removePrefix("/").lowercase() }.toSet()
                 if (triggerQuery.isBlank()) {
@@ -2687,29 +2698,29 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                     // 只按名字（和所属插件名）搜，不搜说明：说明里碰巧有这个词的不相干技能不会冒出来
                     slashSkills.filter { sk ->
                         sk.name.lowercase() !in builtinNames &&
-                            (sk.name.lowercase().contains(triggerQuery) || sk.pluginName.lowercase().contains(triggerQuery))
+                            (normQuery(sk.name).contains(triggerQuery) || normQuery(sk.pluginName).contains(triggerQuery))
                     }.forEach { add(skillHint(it)) }
-                    rules.filter { r -> r.name.lowercase().contains(triggerQuery) || r.pluginName.lowercase().contains(triggerQuery) }
+                    rules.filter { r -> normQuery(r.name).contains(triggerQuery) || normQuery(r.pluginName).contains(triggerQuery) }
                         .forEach { add(ruleHint(it)) }
                 }
             }
             '@' -> buildList {
                 connectors.orEmpty().filter { it.enabled }.filter { c ->
                     triggerQuery.isBlank() ||
-                        c.name.lowercase().contains(triggerQuery) ||
-                        c.description.lowercase().contains(triggerQuery) ||
-                        c.account.lowercase().contains(triggerQuery)
+                        normQuery(c.name).contains(triggerQuery) ||
+                        normQuery(c.description).contains(triggerQuery) ||
+                        normQuery(c.account).contains(triggerQuery)
                 }.forEach { c ->
                     add(HintItem("conn_${c.kind}_${c.key}", "@${c.name}", c.description.ifBlank { c.account }, "@${c.name} ", connector = c,
                         logo = c.logo, showIcon = true))
                 }
                 skills.filter { sk ->
-                    triggerQuery.isBlank() || sk.name.lowercase().contains(triggerQuery) || sk.description.lowercase().contains(triggerQuery)
+                    triggerQuery.isBlank() || normQuery(sk.name).contains(triggerQuery) || normQuery(sk.description).contains(triggerQuery)
                 }.forEach { sk ->
                     add(HintItem("askill_${sk.plugin}_${sk.name}", "@${sk.name}", sk.description, "@${sk.name} ", logo = sk.logo, icon = sk.icon, showIcon = true))
                 }
                 projects.filter { !it.sidecar }.filter { p ->
-                    triggerQuery.isBlank() || p.name.lowercase().contains(triggerQuery)
+                    triggerQuery.isBlank() || normQuery(p.name).contains(triggerQuery)
                 }.forEach { p ->
                     add(HintItem("proj_${p.id}", "@${p.name}", p.folders.firstOrNull().orEmpty(), "@${p.name} "))
                 }
@@ -2719,15 +2730,38 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     }
 
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)) {
-        AnimatedVisibility(visible = triggerChar != null && hints.isNotEmpty()) {
+        // 提示框是浮层：盖在输入框上方的内容上，不占位置，主界面不会被顶上去
+        var hintAnchorW by remember { mutableStateOf(0) }
+        var hintTr by rememberSaveable { mutableStateOf(false) }
+        Box(Modifier.fillMaxWidth().onSizeChanged { hintAnchorW = it.width }) {
+          if (triggerChar != null && hints.isNotEmpty() && hintAnchorW > 0) androidx.compose.ui.window.Popup(
+            popupPositionProvider = remember {
+                object : androidx.compose.ui.window.PopupPositionProvider {
+                    override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                                                   layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize) =
+                        androidx.compose.ui.unit.IntOffset(anchorBounds.left, anchorBounds.top - popupContentSize.height)
+                }
+            },
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
+          ) {
             Surface(
                 color = sheetCardColor(),
                 shape = RoundedCornerShape(24.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(max = 260.dp),
+                modifier = Modifier.padding(bottom = 8.dp).width(with(LocalDensity.current) { hintAnchorW.toDp() }).heightIn(max = 300.dp),
             ) {
-                LazyColumn(contentPadding = PaddingValues(vertical = 6.dp)) {
+              Column {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (triggerChar == '/') tr("斜杠指令") else tr("提及"), Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.TextButton(onClick = { hintTr = !hintTr }) {
+                        Icon(Icons.Rounded.Translate, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (hintTr) tr("原文") else tr("翻译"))
+                    }
+                }
+                LazyColumn(contentPadding = PaddingValues(bottom = 6.dp)) {
                     items(hints, key = { it.key }) { hint ->
                         Row(
                             Modifier
@@ -2777,8 +2811,9 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (hint.desc.isNotBlank()) {
+                                val (descShown, _) = rememberGoogleTranslated(vm.zh(hint.desc), hintTr)
                                 Text(
-                                    hint.desc,
+                                    descShown,
                                     Modifier.padding(top = 2.dp),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2792,7 +2827,9 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         }
                     }
                 }
+              }
             }
+          }
         }
         // 输入框：卡片底色 + 细边框 + 柔和阴影（各主题风格统一，只有颜色跟随主题）
         Surface(
@@ -2905,7 +2942,8 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                 if ((mentions.isNotEmpty() || slashChips.isNotEmpty()) && !voiceActive) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, top = 4.dp, end = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        slashChips.forEach { cmd -> SlashChip(cmd, vm, allSkills.firstOrNull { "/${it.name}" == cmd }) { vm.removeSlashChip(cmd) } }
+                        slashChips.forEach { cmd -> SlashChip(cmd, vm, allSkills.firstOrNull { "/${it.name}" == cmd }
+                            ?: SLASH_COMMANDS.firstOrNull { it.cmd == cmd }?.let { com.local.agremote.Skill(it.cmd.drop(1), "", true, icon = "cmd:${it.cmd}") }) { vm.removeSlashChip(cmd) } }
                         mentions.forEach { c -> MentionChip(vm, c.name, c.logo) { vm.removeMention(c) } }
                     }
                 }
@@ -3217,3 +3255,6 @@ private fun Waveform(levels: List<Float>, modifier: Modifier) {
         }
     }
 }
+
+/** 提示搜索用：小写，去掉空格、- 和 _（输入 “big query” 也能找到 bigquery-…） */
+internal fun normQuery(s: String): String = s.lowercase().filter { !it.isWhitespace() && it != '-' && it != '_' }

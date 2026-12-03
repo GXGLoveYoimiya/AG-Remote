@@ -1,5 +1,13 @@
 package com.local.agremote.ui
 
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.QuestionAnswer
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Schedule
@@ -447,7 +455,16 @@ fun namedIcon(name: String): ImageVector? = when (name) {
     "schedule" -> Icons.Rounded.Schedule
     "handyman" -> Icons.Rounded.Handyman
     "hub" -> Icons.Rounded.Hub
-    "builtin_cmd" -> Icons.AutoMirrored.Rounded.Assignment // Antigravity 自带的斜杠指令
+    // Antigravity 自带的斜杠指令：按指令意思配图标
+    "cmd:/plan" -> Icons.Rounded.Checklist
+    "cmd:/boost" -> Icons.Rounded.Bolt
+    "cmd:/goal" -> Icons.Rounded.Flag
+    "cmd:/grill-me" -> Icons.Rounded.QuestionAnswer
+    "cmd:/teamwork" -> Icons.Rounded.Groups
+    "cmd:/browser" -> Icons.Rounded.Language
+    "cmd:/schedule" -> Icons.Rounded.Schedule
+    "cmd:/learn" -> Icons.Rounded.School
+    "cmd:/compact" -> Icons.Rounded.Compress
     "" -> null
     else -> null
 }
