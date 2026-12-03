@@ -447,6 +447,7 @@ fun namedIcon(name: String): ImageVector? = when (name) {
     "schedule" -> Icons.Rounded.Schedule
     "handyman" -> Icons.Rounded.Handyman
     "hub" -> Icons.Rounded.Hub
+    "builtin_cmd" -> Icons.AutoMirrored.Rounded.Assignment // Antigravity 自带的斜杠指令
     "" -> null
     else -> null
 }

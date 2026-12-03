@@ -2664,8 +2664,14 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             // 斜杠指令 = 技能与规则，同电脑端 Customizations：自己装的 / 内置的直接列，插件自带的归在插件下（点开才显示；输入关键字时一起搜）
             '/' -> buildList {
                 val slashSkills = skills.filter { it.slash }
+                // Antigravity 自带的指令排最前（按指令名和关键词搜）
+                val builtinCmds = SLASH_COMMANDS.filter { s -> triggerQuery.isBlank() || s.cmd.lowercase().contains(triggerQuery) || s.keywords.lowercase().contains(triggerQuery) }
+                builtinCmds.forEach { s ->
+                    add(HintItem("slash_${s.cmd}", s.cmd, I18n.t(s.desc), "${s.cmd} ", slashCmd = s.cmd, icon = "builtin_cmd", showIcon = true))
+                }
+                val builtinNames = SLASH_COMMANDS.map { it.cmd.removePrefix("/").lowercase() }.toSet()
                 if (triggerQuery.isBlank()) {
-                    slashSkills.filter { it.plugin.isBlank() }.forEach { add(skillHint(it)) }
+                    slashSkills.filter { it.plugin.isBlank() && it.name.lowercase() !in builtinNames }.forEach { add(skillHint(it)) }
                     rules.filter { it.plugin.isBlank() }.forEach { add(ruleHint(it)) }
                     skillGroups(skills, rules).forEach { g ->
                         add(HintItem("group_${g.key}", g.name, listOfNotNull(
@@ -2680,7 +2686,8 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                 } else {
                     // 只按名字（和所属插件名）搜，不搜说明：说明里碰巧有这个词的不相干技能不会冒出来
                     slashSkills.filter { sk ->
-                        sk.name.lowercase().contains(triggerQuery) || sk.pluginName.lowercase().contains(triggerQuery)
+                        sk.name.lowercase() !in builtinNames &&
+                            (sk.name.lowercase().contains(triggerQuery) || sk.pluginName.lowercase().contains(triggerQuery))
                     }.forEach { add(skillHint(it)) }
                     rules.filter { r -> r.name.lowercase().contains(triggerQuery) || r.pluginName.lowercase().contains(triggerQuery) }
                         .forEach { add(ruleHint(it)) }
