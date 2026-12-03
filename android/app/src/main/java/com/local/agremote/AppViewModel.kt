@@ -660,6 +660,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadMarket(); loadCustomizations(); loadExtras()
         }
     }
+    /**
+     * AndroidSVG 不认 mask-type:alpha，一律按亮度当蒙版：蒙版用深色填充时整个图标会变得很淡（如新版 Google Drive 图标）。
+     * 按透明度裁剪只看不透明度，所以把这类蒙版里的颜色换成白色，结果就和按透明度裁剪一样。
+     */
+    private fun alphaMasksToWhite(svg: String): String =
+        Regex("""<mask\b[^>]*mask-type\s*:\s*alpha[^>]*>.*?</mask>""", RegexOption.DOT_MATCHES_ALL).replace(svg) { m ->
+            m.value.replace(Regex("""(fill|stroke)="(?!none)[^"]*""""), "$1=\"#fff\"")
+                .replace(Regex("""(fill|stroke)\s*:\s*(?!none)[^;"]+"""), "$1:#fff")
+        }
+
     /** 插件图标（电脑代取；SVG 用 AndroidSVG 画成位图）。 */
     private val logoCache = android.util.LruCache<String, android.graphics.Bitmap>(160)
     suspend fun logoBitmap(url: String): android.graphics.Bitmap? {
@@ -670,7 +680,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Default) {
                 val head = String(bytes, 0, minOf(bytes.size, 200)).trimStart()
                 if (head.startsWith("<svg") || head.startsWith("<?xml")) {
-                    val svg = com.caverock.androidsvg.SVG.getFromString(String(bytes))
+                    val svg = com.caverock.androidsvg.SVG.getFromString(alphaMasksToWhite(String(bytes)))
                     val px = 144
                     if (svg.documentViewBox == null) svg.setDocumentViewBox(0f, 0f, svg.documentWidth.takeIf { it > 0 } ?: 24f, svg.documentHeight.takeIf { it > 0 } ?: 24f)
                     svg.setDocumentWidth(px.toFloat()); svg.setDocumentHeight(px.toFloat())
