@@ -2639,7 +2639,8 @@ async function listConnectors() {
       key, kind: 'plugin',
       name: manifest.displayName || manifest.name || key,
       description: manifest.description || '',
-      logo: manifest.logo || '',
+      // 插件自带的图标多是相对路径（如 assets/logo.png）：改成 plugin-logo:<key>，由 /api/logo 从电脑上的插件目录读出来
+      logo: /^https?:\/\//.test(manifest.logo || '') ? manifest.logo : (manifest.logo ? `plugin-logo:${key}` : ''),
       enabled: cfg.enabled !== false,
       connected: auth.length ? auth.some(a => a.connected) : null,
       account: auth.map(a => a.identity).filter(Boolean)[0] || '',
@@ -3228,6 +3229,20 @@ async function dl(){
     // 插件图标：由电脑去取（走电脑网络 + 系统代理），只允许 https 图片
     if (path === '/api/logo') {
       const u = String(url.searchParams.get('u') || '');
+      const pl = /^plugin-logo:([\w.@-]+)$/.exec(u);
+      if (pl) { // 已安装插件目录里的图标文件
+        const st = jetbox || await freshJetbox().catch(() => null);
+        const dir = st?.userConfig?.plugins?.[pl[1]]?.installDir || join(process.env.USERPROFILE || '', '.gemini', 'config', 'plugins', pl[1]);
+        let rel = '';
+        try { rel = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')).logo || ''; } catch {}
+        const f = rel ? join(dir, rel) : '';
+        if (!f || !f.startsWith(dir) || !existsSync(f)) return send(res, 404, { error: 'no image' });
+        const ext = f.split('.').pop().toLowerCase();
+        const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp', gif: 'image/gif' }[ext] || 'application/octet-stream';
+        const data = readFileSync(f);
+        res.writeHead(200, { 'Content-Type': type, 'Content-Length': data.length, 'Cache-Control': 'max-age=86400' });
+        return res.end(data);
+      }
       if (!/^https:\/\//.test(u)) return send(res, 400, { error: 'bad url' });
       let hit = logoCache.get(u);
       if (!hit) {

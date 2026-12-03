@@ -141,7 +141,7 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                             NavItem(
                                 Icons.Rounded.Extension,
                                 tr("插件"),
-                                connectors?.let { l -> if (l.isEmpty()) tr("未安装") else tr("{0} 个插件").replace("{0}", "${l.size}") } ?: "", // 只显示数量，和下面两项一样一行，不把名字全列出来
+                                connectors?.let { l -> if (l.isEmpty()) tr("未安装") else tr("{0} 个插件").replace("{0}", "${l.count { it.kind == "plugin" }}") /* 列表里还混着插件自带的 MCP 服务，只数插件 */ } ?: "", // 只显示数量，和下面两项一样一行，不把名字全列出来
                             ) { page = "plugins" }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                             val srCount = skills.size + rules.size
@@ -171,6 +171,15 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                     }
                     "plugins" -> {
                         val list = connectors
+                        // 插件自带的 MCP 服务内部名字是“插件key_服务名”、没有图标：显示成“插件名 · 服务名”，用所属插件的图标
+                        val shown = remember(list) {
+                            val plugins = list.orEmpty().filter { it.kind == "plugin" }.sortedByDescending { it.key.length }
+                            list.orEmpty().associate { c ->
+                                val owner = if (c.kind == "mcp") plugins.firstOrNull { c.key.startsWith(it.key + "_") } else null
+                                c.key to if (owner != null) ("${owner.name} · ${c.key.removePrefix(owner.key + "_")}" to c.logo.ifBlank { owner.logo })
+                                          else (c.name to c.logo)
+                            }
+                        }
                         when {
                             list == null -> Text(tr("读取中…"), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             list.isEmpty() -> Text(tr("未安装"),
@@ -180,10 +189,10 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                                     if (k > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                                     Row(Modifier.fillMaxWidth().clickable { vm.addMention(c); onClose() }
                                         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        ConnectorLogo(vm, c.logo)
+                                        ConnectorLogo(vm, shown[c.key]?.second ?: c.logo)
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(c.name, style = MaterialTheme.typography.titleMedium)
+                                            Text(shown[c.key]?.first ?: c.name, style = MaterialTheme.typography.titleMedium)
                                             val status = when {
                                                 c.needsAuth -> tr("未配置")
                                                 c.connected == true && c.account.isNotBlank() -> "${tr("已连接")} · ${c.account}"
