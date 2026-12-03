@@ -13,26 +13,29 @@
 **대화**
 
 <p><img src="docs/screenshots/home.jpg" width="160" alt="홈">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="대화">
+<img src="docs/screenshots/voice-chat.jpg" width="160" alt="음성 통화 기록">
 <img src="docs/screenshots/live-voice.jpg" width="160" alt="실시간 음성">
+<img src="docs/screenshots/math.jpg" width="160" alt="수식">
 <img src="docs/screenshots/models.jpg" width="160" alt="모델 선택">
-<img src="docs/screenshots/attach.jpg" width="160" alt="대화에 추가">
-<img src="docs/screenshots/drawer.jpg" width="160" alt="사이드바">
-<img src="docs/screenshots/command-palette.jpg" width="160" alt="명령 팔레트"></p>
+<img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="docs/screenshots/thinking.jpg" width="160" alt="사고 수준"></p>
 
-**브라우저 및 PC 라이브**
+**입력**
+
+<p><img src="docs/screenshots/attach.jpg" width="160" alt="대화에 추가">
+<img src="docs/screenshots/slash.jpg" width="160" alt="슬래시 명령">
+<img src="docs/screenshots/mention.jpg" width="160" alt="멘션"></p>
+
+**사이드바와 자동화**
+
+<p><img src="docs/screenshots/drawer.jpg" width="160" alt="사이드바">
+<img src="docs/screenshots/new-automation.jpg" width="160" alt="새 자동화"></p>
+
+**브라우저와 PC 실시간 화면**
 
 <p><img src="docs/screenshots/browser.jpg" width="160" alt="브라우저">
-<img src="docs/screenshots/tabs.jpg" width="160" alt="탭">
-<img src="docs/screenshots/pc-live.jpg" width="160" alt="PC 라이브"></p>
-
-**확장 기능, 프로젝트 및 자동화**
-
-<p><img src="docs/screenshots/plugins.jpg" width="160" alt="마켓플레이스">
-<img src="docs/screenshots/installed.jpg" width="160" alt="설치됨">
-<img src="docs/screenshots/projects.jpg" width="160" alt="프로젝트">
-<img src="docs/screenshots/automations.jpg" width="160" alt="자동화">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="새 자동화"></p>
+<img src="docs/screenshots/tab-menu.jpg" width="160" alt="탭 메뉴">
+<img src="docs/screenshots/pc-live.jpg" width="160" alt="PC 실시간 화면"></p>
 
 **설정**
 
@@ -40,7 +43,10 @@
 <img src="docs/screenshots/settings-2.jpg" width="160" alt="설정">
 <img src="docs/screenshots/usage.jpg" width="160" alt="사용량">
 <img src="docs/screenshots/voice-settings.jpg" width="160" alt="실시간 음성 설정">
-<img src="docs/screenshots/theme.jpg" width="160" alt="테마">
+<img src="docs/screenshots/notifications.jpg" width="160" alt="알림">
+<img src="docs/screenshots/sandbox.jpg" width="160" alt="샌드박스 모드">
+<img src="docs/screenshots/link-open.jpg" width="160" alt="링크 열기 방식">
+<img src="docs/screenshots/theme.jpg" width="160" alt="테마와 색상">
 <img src="docs/screenshots/font.jpg" width="160" alt="글꼴">
 <img src="docs/screenshots/language.jpg" width="160" alt="언어"></p>
 

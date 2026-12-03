@@ -13,34 +13,40 @@
 **会話**
 
 <p><img src="docs/screenshots/home.jpg" width="160" alt="ホーム">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="会話">
+<img src="docs/screenshots/voice-chat.jpg" width="160" alt="音声通話の記録">
 <img src="docs/screenshots/live-voice.jpg" width="160" alt="リアルタイム音声">
-<img src="docs/screenshots/models.jpg" width="160" alt="モデルを選択">
-<img src="docs/screenshots/attach.jpg" width="160" alt="会話に追加">
-<img src="docs/screenshots/drawer.jpg" width="160" alt="サイドバー">
-<img src="docs/screenshots/command-palette.jpg" width="160" alt="コマンドパレット"></p>
+<img src="docs/screenshots/math.jpg" width="160" alt="数式">
+<img src="docs/screenshots/models.jpg" width="160" alt="モデル選択">
+<img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="docs/screenshots/thinking.jpg" width="160" alt="思考レベル"></p>
 
-**ブラウザとPC実況**
+**入力**
+
+<p><img src="docs/screenshots/attach.jpg" width="160" alt="会話に追加">
+<img src="docs/screenshots/slash.jpg" width="160" alt="スラッシュコマンド">
+<img src="docs/screenshots/mention.jpg" width="160" alt="メンション"></p>
+
+**サイドバーと自動化**
+
+<p><img src="docs/screenshots/drawer.jpg" width="160" alt="サイドバー">
+<img src="docs/screenshots/new-automation.jpg" width="160" alt="新しい自動化"></p>
+
+**ブラウザと PC ライブビュー**
 
 <p><img src="docs/screenshots/browser.jpg" width="160" alt="ブラウザ">
-<img src="docs/screenshots/tabs.jpg" width="160" alt="タブ">
-<img src="docs/screenshots/pc-live.jpg" width="160" alt="PC実況"></p>
-
-**拡張機能、プロジェクト、オートメーション**
-
-<p><img src="docs/screenshots/plugins.jpg" width="160" alt="ストア">
-<img src="docs/screenshots/installed.jpg" width="160" alt="導入済み">
-<img src="docs/screenshots/projects.jpg" width="160" alt="プロジェクト">
-<img src="docs/screenshots/automations.jpg" width="160" alt="オートメーション">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="新規作成"></p>
+<img src="docs/screenshots/tab-menu.jpg" width="160" alt="タブメニュー">
+<img src="docs/screenshots/pc-live.jpg" width="160" alt="PC ライブビュー"></p>
 
 **設定**
 
 <p><img src="docs/screenshots/settings.jpg" width="160" alt="設定">
 <img src="docs/screenshots/settings-2.jpg" width="160" alt="設定">
 <img src="docs/screenshots/usage.jpg" width="160" alt="使用量">
-<img src="docs/screenshots/voice-settings.jpg" width="160" alt="リアルタイム音声設定">
-<img src="docs/screenshots/theme.jpg" width="160" alt="テーマ">
+<img src="docs/screenshots/voice-settings.jpg" width="160" alt="リアルタイム音声の設定">
+<img src="docs/screenshots/notifications.jpg" width="160" alt="通知">
+<img src="docs/screenshots/sandbox.jpg" width="160" alt="サンドボックスモード">
+<img src="docs/screenshots/link-open.jpg" width="160" alt="リンクの開き方">
+<img src="docs/screenshots/theme.jpg" width="160" alt="テーマと配色">
 <img src="docs/screenshots/font.jpg" width="160" alt="フォント">
 <img src="docs/screenshots/language.jpg" width="160" alt="言語"></p>
 

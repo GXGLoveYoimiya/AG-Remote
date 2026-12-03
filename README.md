@@ -13,26 +13,29 @@
 **Chat**
 
 <p><img src="docs/screenshots/home.jpg" width="160" alt="Home">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="Chat">
+<img src="docs/screenshots/voice-chat.jpg" width="160" alt="Chat with a voice call">
 <img src="docs/screenshots/live-voice.jpg" width="160" alt="Live voice">
+<img src="docs/screenshots/math.jpg" width="160" alt="Math">
 <img src="docs/screenshots/models.jpg" width="160" alt="Model picker">
-<img src="docs/screenshots/attach.jpg" width="160" alt="Add to chat">
-<img src="docs/screenshots/drawer.jpg" width="160" alt="Sidebar">
-<img src="docs/screenshots/command-palette.jpg" width="160" alt="Command palette"></p>
+<img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="docs/screenshots/thinking.jpg" width="160" alt="Thinking level"></p>
+
+**Input**
+
+<p><img src="docs/screenshots/attach.jpg" width="160" alt="Add to chat">
+<img src="docs/screenshots/slash.jpg" width="160" alt="Slash commands">
+<img src="docs/screenshots/mention.jpg" width="160" alt="Mentions"></p>
+
+**Sidebar and automations**
+
+<p><img src="docs/screenshots/drawer.jpg" width="160" alt="Sidebar">
+<img src="docs/screenshots/new-automation.jpg" width="160" alt="New automation"></p>
 
 **Browser and PC live view**
 
 <p><img src="docs/screenshots/browser.jpg" width="160" alt="Browser">
-<img src="docs/screenshots/tabs.jpg" width="160" alt="Tabs">
+<img src="docs/screenshots/tab-menu.jpg" width="160" alt="Tab menu">
 <img src="docs/screenshots/pc-live.jpg" width="160" alt="PC live view"></p>
-
-**Customizations, projects and automations**
-
-<p><img src="docs/screenshots/plugins.jpg" width="160" alt="Plugin marketplace">
-<img src="docs/screenshots/installed.jpg" width="160" alt="Installed">
-<img src="docs/screenshots/projects.jpg" width="160" alt="Projects">
-<img src="docs/screenshots/automations.jpg" width="160" alt="Automations">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="New automation"></p>
 
 **Settings**
 
@@ -40,7 +43,10 @@
 <img src="docs/screenshots/settings-2.jpg" width="160" alt="Settings">
 <img src="docs/screenshots/usage.jpg" width="160" alt="Usage">
 <img src="docs/screenshots/voice-settings.jpg" width="160" alt="Live voice settings">
-<img src="docs/screenshots/theme.jpg" width="160" alt="Theme">
+<img src="docs/screenshots/notifications.jpg" width="160" alt="Notifications">
+<img src="docs/screenshots/sandbox.jpg" width="160" alt="Sandbox mode">
+<img src="docs/screenshots/link-open.jpg" width="160" alt="Open links with">
+<img src="docs/screenshots/theme.jpg" width="160" alt="Theme and colors">
 <img src="docs/screenshots/font.jpg" width="160" alt="Font">
 <img src="docs/screenshots/language.jpg" width="160" alt="Language"></p>
 

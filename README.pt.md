@@ -10,37 +10,43 @@
 
 ## Capturas de tela
 
-**Conversas**
+**Conversa**
 
 <p><img src="docs/screenshots/home.jpg" width="160" alt="Início">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="Conversas">
+<img src="docs/screenshots/voice-chat.jpg" width="160" alt="Conversa com chamada de voz">
 <img src="docs/screenshots/live-voice.jpg" width="160" alt="Voz em tempo real">
-<img src="docs/screenshots/models.jpg" width="160" alt="Escolher modelo">
-<img src="docs/screenshots/attach.jpg" width="160" alt="Adicionar à conversa">
-<img src="docs/screenshots/drawer.jpg" width="160" alt="Barra lateral">
-<img src="docs/screenshots/command-palette.jpg" width="160" alt="Paleta de comandos"></p>
+<img src="docs/screenshots/math.jpg" width="160" alt="Fórmulas">
+<img src="docs/screenshots/models.jpg" width="160" alt="Seletor de modelo">
+<img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="docs/screenshots/thinking.jpg" width="160" alt="Nível de raciocínio"></p>
 
-**Navegador e PC ao vivo**
+**Entrada**
+
+<p><img src="docs/screenshots/attach.jpg" width="160" alt="Adicionar à conversa">
+<img src="docs/screenshots/slash.jpg" width="160" alt="Comandos de barra">
+<img src="docs/screenshots/mention.jpg" width="160" alt="Menções"></p>
+
+**Barra lateral e automações**
+
+<p><img src="docs/screenshots/drawer.jpg" width="160" alt="Barra lateral">
+<img src="docs/screenshots/new-automation.jpg" width="160" alt="Nova automação"></p>
+
+**Navegador e visualização ao vivo do PC**
 
 <p><img src="docs/screenshots/browser.jpg" width="160" alt="Navegador">
-<img src="docs/screenshots/tabs.jpg" width="160" alt="Abas">
-<img src="docs/screenshots/pc-live.jpg" width="160" alt="Ao vivo"></p>
-
-**Extensões, projetos e automações**
-
-<p><img src="docs/screenshots/plugins.jpg" width="160" alt="Loja">
-<img src="docs/screenshots/installed.jpg" width="160" alt="Instalado">
-<img src="docs/screenshots/projects.jpg" width="160" alt="Projetos">
-<img src="docs/screenshots/automations.jpg" width="160" alt="Automações">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="Nova automação"></p>
+<img src="docs/screenshots/tab-menu.jpg" width="160" alt="Menu da aba">
+<img src="docs/screenshots/pc-live.jpg" width="160" alt="Visualização ao vivo do PC"></p>
 
 **Configurações**
 
 <p><img src="docs/screenshots/settings.jpg" width="160" alt="Configurações">
 <img src="docs/screenshots/settings-2.jpg" width="160" alt="Configurações">
-<img src="docs/screenshots/usage.jpg" width="160" alt="Utilização">
-<img src="docs/screenshots/voice-settings.jpg" width="160" alt="Definições de voz em tempo real">
-<img src="docs/screenshots/theme.jpg" width="160" alt="Tema">
+<img src="docs/screenshots/usage.jpg" width="160" alt="Uso">
+<img src="docs/screenshots/voice-settings.jpg" width="160" alt="Configurações de voz">
+<img src="docs/screenshots/notifications.jpg" width="160" alt="Notificações">
+<img src="docs/screenshots/sandbox.jpg" width="160" alt="Modo sandbox">
+<img src="docs/screenshots/link-open.jpg" width="160" alt="Abrir links com">
+<img src="docs/screenshots/theme.jpg" width="160" alt="Tema e cores">
 <img src="docs/screenshots/font.jpg" width="160" alt="Fonte">
 <img src="docs/screenshots/language.jpg" width="160" alt="Idioma"></p>
 

@@ -10,37 +10,43 @@
 
 ## Скриншоты
 
-**Чаты**
+**Чат**
 
 <p><img src="docs/screenshots/home.jpg" width="160" alt="Главная">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="Чаты">
-<img src="docs/screenshots/live-voice.jpg" width="160" alt="Голосовой чат">
+<img src="docs/screenshots/voice-chat.jpg" width="160" alt="Чат с голосовым звонком">
+<img src="docs/screenshots/live-voice.jpg" width="160" alt="Голос в реальном времени">
+<img src="docs/screenshots/math.jpg" width="160" alt="Формулы">
 <img src="docs/screenshots/models.jpg" width="160" alt="Выбор модели">
-<img src="docs/screenshots/attach.jpg" width="160" alt="Добавить в чат">
-<img src="docs/screenshots/drawer.jpg" width="160" alt="Боковая панель">
-<img src="docs/screenshots/command-palette.jpg" width="160" alt="Палитра команд"></p>
+<img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="docs/screenshots/thinking.jpg" width="160" alt="Уровень размышления"></p>
 
-**Браузер и экран ПК**
+**Ввод**
+
+<p><img src="docs/screenshots/attach.jpg" width="160" alt="Добавить в чат">
+<img src="docs/screenshots/slash.jpg" width="160" alt="Слэш-команды">
+<img src="docs/screenshots/mention.jpg" width="160" alt="Упоминания"></p>
+
+**Боковая панель и автоматизации**
+
+<p><img src="docs/screenshots/drawer.jpg" width="160" alt="Боковая панель">
+<img src="docs/screenshots/new-automation.jpg" width="160" alt="Новая автоматизация"></p>
+
+**Браузер и трансляция с ПК**
 
 <p><img src="docs/screenshots/browser.jpg" width="160" alt="Браузер">
-<img src="docs/screenshots/tabs.jpg" width="160" alt="Вкладки">
-<img src="docs/screenshots/pc-live.jpg" width="160" alt="Экран ПК"></p>
-
-**Расширения, проекты и автоматизация**
-
-<p><img src="docs/screenshots/plugins.jpg" width="160" alt="Каталог">
-<img src="docs/screenshots/installed.jpg" width="160" alt="Установлено">
-<img src="docs/screenshots/projects.jpg" width="160" alt="Проекты">
-<img src="docs/screenshots/automations.jpg" width="160" alt="Автоматизация">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="Новая автоматизация"></p>
+<img src="docs/screenshots/tab-menu.jpg" width="160" alt="Меню вкладки">
+<img src="docs/screenshots/pc-live.jpg" width="160" alt="Трансляция с ПК"></p>
 
 **Настройки**
 
 <p><img src="docs/screenshots/settings.jpg" width="160" alt="Настройки">
 <img src="docs/screenshots/settings-2.jpg" width="160" alt="Настройки">
 <img src="docs/screenshots/usage.jpg" width="160" alt="Использование">
-<img src="docs/screenshots/voice-settings.jpg" width="160" alt="Настройки голосового чата">
-<img src="docs/screenshots/theme.jpg" width="160" alt="Тема">
+<img src="docs/screenshots/voice-settings.jpg" width="160" alt="Настройки голоса">
+<img src="docs/screenshots/notifications.jpg" width="160" alt="Уведомления">
+<img src="docs/screenshots/sandbox.jpg" width="160" alt="Режим песочницы">
+<img src="docs/screenshots/link-open.jpg" width="160" alt="Открывать ссылки">
+<img src="docs/screenshots/theme.jpg" width="160" alt="Тема и цвета">
 <img src="docs/screenshots/font.jpg" width="160" alt="Шрифт">
 <img src="docs/screenshots/language.jpg" width="160" alt="Язык"></p>
 

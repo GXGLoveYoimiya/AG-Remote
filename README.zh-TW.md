@@ -12,27 +12,30 @@
 
 **對話**
 
-<p><img src="docs/screenshots/home.jpg" width="160" alt="主頁">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="對話">
+<p><img src="docs/screenshots/home.jpg" width="160" alt="首頁">
+<img src="docs/screenshots/voice-chat.jpg" width="160" alt="語音通話紀錄">
 <img src="docs/screenshots/live-voice.jpg" width="160" alt="即時語音">
+<img src="docs/screenshots/math.jpg" width="160" alt="數學公式">
 <img src="docs/screenshots/models.jpg" width="160" alt="選擇模型">
-<img src="docs/screenshots/attach.jpg" width="160" alt="新增至對話">
-<img src="docs/screenshots/drawer.jpg" width="160" alt="側邊欄">
-<img src="docs/screenshots/command-palette.jpg" width="160" alt="命令面板"></p>
+<img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="docs/screenshots/thinking.jpg" width="160" alt="思考強度"></p>
+
+**輸入**
+
+<p><img src="docs/screenshots/attach.jpg" width="160" alt="新增至對話">
+<img src="docs/screenshots/slash.jpg" width="160" alt="斜線指令">
+<img src="docs/screenshots/mention.jpg" width="160" alt="提及"></p>
+
+**側邊欄與自動化**
+
+<p><img src="docs/screenshots/drawer.jpg" width="160" alt="側邊欄">
+<img src="docs/screenshots/new-automation.jpg" width="160" alt="新增自動化"></p>
 
 **瀏覽器與電腦實況**
 
 <p><img src="docs/screenshots/browser.jpg" width="160" alt="瀏覽器">
-<img src="docs/screenshots/tabs.jpg" width="160" alt="分頁">
+<img src="docs/screenshots/tab-menu.jpg" width="160" alt="分頁選單">
 <img src="docs/screenshots/pc-live.jpg" width="160" alt="電腦實況"></p>
-
-**自訂擴充功能、專案與自動化**
-
-<p><img src="docs/screenshots/plugins.jpg" width="160" alt="外掛市集">
-<img src="docs/screenshots/installed.jpg" width="160" alt="已安裝">
-<img src="docs/screenshots/projects.jpg" width="160" alt="專案">
-<img src="docs/screenshots/automations.jpg" width="160" alt="自動化">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="新增自動化"></p>
 
 **設定**
 
@@ -40,7 +43,10 @@
 <img src="docs/screenshots/settings-2.jpg" width="160" alt="設定">
 <img src="docs/screenshots/usage.jpg" width="160" alt="用量">
 <img src="docs/screenshots/voice-settings.jpg" width="160" alt="即時語音設定">
-<img src="docs/screenshots/theme.jpg" width="160" alt="主題">
+<img src="docs/screenshots/notifications.jpg" width="160" alt="訊息推播">
+<img src="docs/screenshots/sandbox.jpg" width="160" alt="沙盒模式">
+<img src="docs/screenshots/link-open.jpg" width="160" alt="連結開啟方式">
+<img src="docs/screenshots/theme.jpg" width="160" alt="主題風格與配色">
 <img src="docs/screenshots/font.jpg" width="160" alt="字型">
 <img src="docs/screenshots/language.jpg" width="160" alt="語言"></p>
 
