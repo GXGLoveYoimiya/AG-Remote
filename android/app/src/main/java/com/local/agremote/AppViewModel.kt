@@ -160,14 +160,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun insertDraft(text: String) { _pendingDraft.value = text }
 
     // ---------- 侧问 ----------
+    suspend fun deleteSide(parentId: String, sideId: String): Boolean =
+        runCatching { api.deleteSide(parentId, sideId) }.onSuccess { _toast.tryEmit("已删除侧问") }.onFailure { _toast.tryEmit("删除失败：" + err(it)) }.isSuccess
     suspend fun sideQuestions(parentId: String): List<SideQuestion> = runCatching { api.sideQuestions(parentId) }.getOrDefault(emptyList())
     suspend fun askSide(parentId: String, text: String, sideId: String?): String? =
         runCatching { api.askSide(parentId, text, _selected.value, sideId) }.onFailure { _toast.tryEmit("侧问发送失败：" + err(it)) }.getOrNull()
     /** 侧问里的对话（只取你问的和它答的） */
-    suspend fun sideSteps(sideId: String): Pair<List<Step>, Boolean>? = runCatching {
-        val d = api.conversation(sideId, 0)
+    suspend fun sideSteps(sideId: String, totalSteps: Int = 0): Pair<List<Step>, Boolean>? = runCatching {
+        // 侧问带着主对话的全部历史：只读最后一段（长对话整段读会很慢，界面就一直空着）
+        val d = api.conversation(sideId, (totalSteps - 80).coerceAtLeast(0))
         // 只要侧问自己的问答：从主对话继承来的那几步不显示
-        d.steps.filter { (it.kind == "user" || it.kind == "assistant" || it.kind == "error") && (it.srcCid.isBlank() || it.srcCid == sideId) } to (d.conv?.status in setOf("running", "queued"))
+        d.steps.filter { (it.kind == "user" || it.kind == "assistant" || it.kind == "error") && (it.srcCid.isBlank() || it.srcCid == sideId) && (it.kind != "assistant" || it.text.isNotBlank()) } to (d.conv?.status in setOf("running", "queued"))
     }.getOrNull()
 
     /** 点通知打开对话时，界面要从设置等二级页面回到对话页 */

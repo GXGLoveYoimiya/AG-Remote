@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -61,6 +62,7 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(parentId, tick) { sides = vm.sideQuestions(parentId) }
@@ -68,10 +70,12 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
     LaunchedEffect(current, tick) {
         val sid = current ?: run { steps = emptyList(); running = false; return@LaunchedEffect }
         while (true) {
-            val r = vm.sideSteps(sid)
+            val total = sides.firstOrNull { it.id == sid }?.steps ?: 0
+            val r = vm.sideSteps(sid, total)
             if (r != null) { steps = r.first; running = r.second }
             if (!running) break
             delay(1500)
+            sides = vm.sideQuestions(parentId) // 步数在涨，跟着更新，下次只读最后一段
         }
         sides = vm.sideQuestions(parentId)
     }
@@ -80,7 +84,13 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
     AppBottomSheet(onDismissRequest = onClose, contentWindowInsets = { WindowInsets(0, 0, 0, 0) }) { _ ->
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).navigationBarsPadding().imePadding()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Text(tr("侧问"), style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("侧问"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    // 正在看以前的某个侧问时，可以删掉它
+                    if (current != null) IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Rounded.Delete, tr("删除侧问"), tint = MaterialTheme.colorScheme.error)
+                    }
+                }
                 Text(tr("在旁边另问一个问题：会参考当前对话的内容回答，但不会打断正在进行的任务，也不会混进主对话。"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -127,7 +137,7 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
                     scope.launch {
                         val sid = vm.askSide(parentId, q, current)
                         sending = false
-                        if (sid != null) { input = ""; current = sid; running = true; tick++ }
+                        if (sid != null) { input = ""; sides = vm.sideQuestions(parentId); current = sid; running = true; tick++ } // 先拿到新侧问的步数，只读最后一段
                     }
                 }, enabled = !sending && !running && input.isNotBlank()) {
                     if (sending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -136,4 +146,15 @@ fun SideQuestionSheet(vm: AppViewModel, parentId: String, onClose: () -> Unit) {
             }
         }
     }
+    val delId = current
+    if (confirmDelete && delId != null) AppAlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text(tr("删除这个侧问？")) },
+        text = { Text(tr("删除后无法恢复，主对话不受影响。")) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            confirmDelete = false
+            scope.launch { if (vm.deleteSide(parentId, delId)) { current = null; steps = emptyList(); tick++ } }
+        }) { Text(tr("删除"), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text(tr("取消")) } },
+    )
 }

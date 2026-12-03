@@ -325,7 +325,7 @@ data class Step(
     val srcCid: String = "",
 )
 
-data class SideQuestion(val id: String, val title: String, val running: Boolean)
+data class SideQuestion(val id: String, val title: String, val running: Boolean, val steps: Int = 0)
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
@@ -584,8 +584,10 @@ class Api(private val prefs: Prefs) {
     /** 主对话下的侧问（新的在前）：ID、标题、是否还在回答 */
     suspend fun sideQuestions(parentId: String): List<SideQuestion> {
         val a = post("/api/conversations/$parentId/sides", JSONObject()).optJSONArray("sides") ?: JSONArray()
-        return (0 until a.length()).map { a.getJSONObject(it) }.map { SideQuestion(it.optString("id"), it.optString("title"), it.optBoolean("running")) }
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { SideQuestion(it.optString("id"), it.optString("title"), it.optBoolean("running"), it.optInt("steps")) }
     }
+
+    suspend fun deleteSide(parentId: String, sideId: String) { post("/api/conversations/$parentId/deleteSide", JSONObject().put("sideId", sideId)) }
 
     suspend fun conversation(id: String, offset: Int, limit: Int = 0): ConvDetail {
         val qs = if (limit > 0) "offset=$offset&limit=$limit" else "offset=$offset"

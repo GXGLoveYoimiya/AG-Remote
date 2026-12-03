@@ -910,8 +910,19 @@ async function listSideQuestions(parentId) {
   const titles = a.sideQuestionTitles || {};
   return (a.sideQuestionCascadeIds || []).filter(id => all[id]).map(id => ({
     id, title: titles[id] || all[id]?.summary || '', updated: all[id]?.lastModifiedTime || '',
-    running: /RUNNING/.test(all[id]?.status || ''),
+    running: /RUNNING/.test(all[id]?.status || ''), steps: Number(all[id]?.stepCount) || 0,
   })).reverse();
+}
+
+async function deleteSideQuestion(parentId, sid) {
+  if (!sid) throw Object.assign(new Error('缺少侧问 ID'), { status: 400 });
+  try { await rpc('DeleteCascadeTrajectory', { cascadeId: sid }); } catch (e) { if (!/not.?found/i.test(String(e?.message))) throw e; }
+  const all = (await rpc('GetAllCascadeTrajectories', {})).trajectorySummaries || {};
+  const a = all[parentId]?.annotations || {};
+  const ids = (a.sideQuestionCascadeIds || []).filter(x => x !== sid);
+  const titles = { ...(a.sideQuestionTitles || {}) }; delete titles[sid];
+  await rpc('UpdateConversationAnnotations', { cascadeId: parentId, annotations: { sideQuestionCascadeIds: ids, sideQuestionTitles: titles }, mergeAnnotations: true });
+  return { ok: true };
 }
 
 async function getConversationMeta(id) {
@@ -3402,6 +3413,7 @@ async function dl(){
         // 一键停止整棵对话树（含全部子代理，同电脑端 “Stop All Subagents”）
         if (action === 'side' && req.method === 'POST') return send(res, 200, await askSideQuestion(id, b));
         if (action === 'sides') return send(res, 200, { sides: await listSideQuestions(id) });
+        if (action === 'deleteSide') return send(res, 200, await deleteSideQuestion(id, String(b.sideId || '')));
         if (action === 'forceStop') {
           const r = await forceStopTree(id);
           push({ type: 'changed', ids: [id] });
