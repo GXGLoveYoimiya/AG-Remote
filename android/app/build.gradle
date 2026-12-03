@@ -43,6 +43,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    testOptions { unitTests.returnDefaultValues = true } // 单元测试里碰到安卓接口返回默认值，不报错
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -68,4 +69,5 @@ dependencies {
     implementation 'io.noties.markwon:ext-tables:4.6.2'
     implementation 'io.noties.markwon:ext-latex:4.6.2'          // 数学公式
     implementation 'io.noties.markwon:inline-parser:4.6.2'
+    testImplementation 'junit:junit:4.13.2'
 }

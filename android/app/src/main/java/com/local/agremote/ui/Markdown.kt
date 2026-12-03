@@ -788,7 +788,7 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
             val tf = appTypeface ?: android.graphics.Typeface.DEFAULT
             if (tv.typeface != tf) tv.typeface = tf
             if (tv.tag != processed) {
-                markwon.setParsedMarkdown(tv, alignInlineMath(markwon, markwon.toMarkdown(processed)))
+                markwon.setParsedMarkdown(tv, alignInlineMath(markwon, markwon.toMarkdown(processed)) { tv.width - tv.totalPaddingLeft - tv.totalPaddingRight })
                 tv.tag = processed
             }
         },
@@ -800,7 +800,7 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
  * 行内公式对齐：公式插件把公式的中心对在文字基线上（看起来往下掉半格），还会改这一行的行高。
  * 换成 [InlineMathSpan]：公式中心对准这一行文字的中线，只有公式比字高时才撑开行距。
  */
-private fun alignInlineMath(markwon: Markwon, src: android.text.Spanned): android.text.Spanned {
+private fun alignInlineMath(markwon: Markwon, src: android.text.Spanned, textWidth: () -> Int): android.text.Spanned {
     val spans = src.getSpans(0, src.length, io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan::class.java)
         .filter { it.javaClass != io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan::class.java } // 子类 = 行内公式；本类 = 公式块
     if (spans.isEmpty()) return src
@@ -809,26 +809,38 @@ private fun alignInlineMath(markwon: Markwon, src: android.text.Spanned): androi
     for (s in spans) {
         val st = out.getSpanStart(s); val en = out.getSpanEnd(s); val fl = out.getSpanFlags(s)
         out.removeSpan(s)
-        out.setSpan(InlineMathSpan(theme, s.drawable), st, en, fl)
+        // 列表等的缩进：这一段文字实际能用的宽度要再减掉
+        val indent = out.getSpans(st, en, android.text.style.LeadingMarginSpan::class.java).sumOf { it.getLeadingMargin(false) }
+        out.setSpan(InlineMathSpan(theme, s.drawable) { (textWidth() - indent).coerceAtLeast(0) }, st, en, fl)
     }
     return out
 }
 
-private class InlineMathSpan(theme: io.noties.markwon.core.MarkwonTheme, private val d: io.noties.markwon.image.AsyncDrawable) :
+private class InlineMathSpan(theme: io.noties.markwon.core.MarkwonTheme, private val d: io.noties.markwon.image.AsyncDrawable,
+                             private val maxWidth: () -> Int) :
     io.noties.markwon.image.AsyncDrawableSpan(theme, d, ALIGN_CENTER, false) {
+
+    /** 公式比这一行能用的宽度还宽时缩小（竖屏长公式不再被右边截掉） */
+    private fun scale(): Float {
+        val w = d.bounds.width()
+        val max = maxWidth()
+        return if (w > 0 && max in 1 until w) max.toFloat() / w else 1f
+    }
 
     override fun getSize(paint: android.graphics.Paint, text: CharSequence?, start: Int, end: Int, fm: android.graphics.Paint.FontMetricsInt?): Int {
         if (!d.hasResult()) return (paint.measureText(text, start, end) + 0.5f).toInt()
         val b = d.bounds
+        val k = scale()
+        val h = (b.height() * k).toInt()
         if (fm != null) {
             val p = paint.fontMetricsInt
             val center = (p.ascent + p.descent) / 2
-            val top = center - b.height() / 2
-            val bottom = top + b.height()
+            val top = center - h / 2
+            val bottom = top + h
             fm.ascent = minOf(p.ascent, top); fm.top = minOf(p.top, top)
             fm.descent = maxOf(p.descent, bottom); fm.bottom = maxOf(p.bottom, bottom)
         }
-        return b.right
+        return (b.right * k).toInt()
     }
 
     override fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float,
@@ -836,8 +848,10 @@ private class InlineMathSpan(theme: io.noties.markwon.core.MarkwonTheme, private
         if (!d.hasResult()) return
         val p = paint.fontMetricsInt
         val center = y + (p.ascent + p.descent) / 2f
+        val k = scale()
         val save = canvas.save()
-        canvas.translate(x, center - d.bounds.height() / 2f)
+        canvas.translate(x, center - d.bounds.height() * k / 2f)
+        canvas.scale(k, k)
         d.draw(canvas)
         canvas.restoreToCount(save)
     }
@@ -873,7 +887,51 @@ internal fun normalizeMath(src: String): String {
         last = m.range.last + 1
     }
     out.append(conv(t.substring(last)))
-    return out.toString().replace("\u0000", "$$").replace("\u0001", "$$").replace(Regex("\n{3,}"), "\n\n")
+    // 3) 长的行内公式在最外层的 = ≈ ≤ ≥ ≠ 前拆成几段，段与段之间可以折行（整条公式是一张图，本身不能折行）
+    val split = Regex("\u0000([^\u0001]*)\u0001").replace(out) { m ->
+        splitInlineMath(m.groupValues[1]).joinToString(" ") { "\u0000" + it + "\u0001" }
+    }
+    return split.replace("\u0000", "$$").replace("\u0001", "$$").replace(Regex("\n{3,}"), "\n\n")
+}
+
+/** 把一条行内公式在最外层（不在 {}、\left…\right 里）的关系符前切开；短公式和带环境的不切 */
+internal fun splitInlineMath(body: String): List<String> {
+    if (body.length < 30 || body.contains("\\begin")) return listOf(body)
+    val rel = setOf("\\approx", "\\leq", "\\geq", "\\neq", "\\le", "\\ge", "\\ne", "\\equiv")
+    val cmd = Regex("\\\\[A-Za-z]+")
+    val cuts = mutableListOf<Int>()
+    var depth = 0
+    var i = 0
+    while (i < body.length) {
+        val c = body[i]
+        if (c == '\\') {
+            val name = cmd.matchAt(body, i)?.value
+            if (name == null) { i += 2; continue } // \{ \, 之类的转义
+            when (name) {
+                "\\left" -> depth++
+                "\\right" -> depth--
+                else -> if (depth == 0 && i > 0 && name in rel) cuts += i
+            }
+            i += name.length
+            continue
+        }
+        when {
+            c == '{' -> depth++
+            c == '}' -> depth--
+            c == '=' && depth == 0 && i > 0 -> cuts += i
+        }
+        i++
+    }
+    if (cuts.isEmpty() || depth != 0) return listOf(body)
+    val parts = mutableListOf<String>()
+    var from = 0
+    for (k in cuts) {
+        val seg = body.substring(from, k).trim()
+        if (seg.isNotEmpty()) parts += seg
+        from = k
+    }
+    body.substring(from).trim().takeIf { it.isNotEmpty() }?.let { parts += it }
+    return if (parts.size > 1) parts else listOf(body)
 }
 
 /** 只打开网页类链接；对 http(s) 优先直接指定系统默认浏览器包名，避免被 B 站/知乎/淘宝等 App Links 劫持。 */
