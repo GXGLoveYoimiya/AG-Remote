@@ -141,7 +141,7 @@ fun PlusSheet(vm: AppViewModel, onCamera: () -> Unit, onPhotos: () -> Unit, onFi
                             NavItem(
                                 Icons.Rounded.Extension,
                                 tr("插件"),
-                                connectors?.let { l -> if (l.isEmpty()) tr("未安装") else l.joinToString("、") { it.name } } ?: "",
+                                connectors?.let { l -> if (l.isEmpty()) tr("未安装") else tr("{0} 个插件").replace("{0}", "${l.size}") } ?: "", // 只显示数量，和下面两项一样一行，不把名字全列出来
                             ) { page = "plugins" }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                             val srCount = skills.size + rules.size
