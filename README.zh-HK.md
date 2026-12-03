@@ -4,7 +4,7 @@
 
 <p align="center">用手機原生 App 遙距使用電腦上的 Antigravity</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>繁體中文（香港）</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>繁體中文（香港）</b> · <a href="README.ja.md">日本語</a> · <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > 非官方項目，與 Google 無關。它調用的是 Antigravity 在本機提供的內部介面，Antigravity 更新後可能需要跟進適配。本項目僅供個人透過私人網絡遙距控制自己電腦上已安裝的正版 Antigravity，不支援亦不允許用於 API 反向代理、多人共享帳號或任何商業用途。
 

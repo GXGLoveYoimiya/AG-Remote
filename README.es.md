@@ -4,7 +4,7 @@
 
 <p align="center">Controla Antigravity en tu PC de forma remota con una app nativa para Android</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <b>Español</b> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.ja.md">日本語</a> · <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <b>Español</b> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > Proyecto no oficial, sin afiliación con Google. Utiliza la API interna y local que ofrece Antigravity, por lo que podría requerir adaptaciones tras actualizaciones de Antigravity. Este proyecto está pensado únicamente para el control remoto personal de una instalación oficial de Antigravity en tu propio PC a través de una red privada; no admite ni permite su uso como proxy inverso de API, para compartir cuentas entre varias personas ni para ningún fin comercial.
 

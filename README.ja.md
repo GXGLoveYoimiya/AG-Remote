@@ -4,7 +4,7 @@
 
 <p align="center">PC 上の Antigravity をスマホのネイティブアプリからリモート操作</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <b>日本語</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
+<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <b>日本語</b> · <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt.md">Português</a></p>
 
 > 非公式プロジェクトであり、Google とは無関係です。Antigravity がローカルで提供する非公開の内部 API を利用しているため、Antigravity のアップデートに伴い追従対応が必要になる場合があります。本プロジェクトは、個人のプライベートネットワーク経由で自身の PC にインストールされた正規の Antigravity をリモート操作することのみを目的としており、API のリバースプロキシ、複数人でのアカウント共有、その他いかなる商用利用にも対応せず、許可もしません。
 
