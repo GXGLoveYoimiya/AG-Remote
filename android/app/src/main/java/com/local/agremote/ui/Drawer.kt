@@ -131,13 +131,12 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
     val projectConvIds = remember(shownProjects, active) { shownProjects.flatMapTo(HashSet()) { p -> convsOf(p).map { it.id } } }
     var projectsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshProjects() }
-    val filteredSorted = remember(active, convSort, convFilterUnread) {
+    // 项目列表标题旁的排序/筛选只管项目里的对话；置顶会话有自己的排序，会话列表固定按最近更新
+    val filteredSorted = remember(active) { active.sortedByDescending { it.updated } }
+    val projectSorted = remember(active, convSort, convFilterUnread) {
         val f = if (convFilterUnread) active.filter { it.unread } else active
-        if (convSort == "last_user_prompt") {
-            f.sortedByDescending { it.lastPrompt.ifBlank { it.updated } }
-        } else {
-            f.sortedByDescending { it.updated }
-        }
+        if (convSort == "last_user_prompt") f.sortedByDescending { it.lastPrompt.ifBlank { it.updated } }
+        else f.sortedByDescending { it.updated }
     }
     val pinnedSort by vm.pinnedSort.collectAsState()
     val pinnedOrder by vm.pinnedOrder.collectAsState()
@@ -302,7 +301,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                 }
             }
             if (projectsOpen) shownProjects.forEach { proj ->
-                val projConvs = filteredSorted.filter { it.id in proj.conversations || (it.projectId.isNotBlank() && it.projectId == proj.id) }
+                val projConvs = projectSorted.filter { it.id in proj.conversations || (it.projectId.isNotBlank() && it.projectId == proj.id) }
                 val expanded = expandedProjects[proj.id] == true
                 item(key = "proj_hdr_${proj.id}") {
                     var projMenu by remember { mutableStateOf(false) }
@@ -392,7 +391,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
                 ConvItem(
                     vm = vm, c = c, selected = c.id == chat.id,
                     isAuto = c.isAutomation || c.id in sidecarConvIds,
-                    timeIso = if (convSort == "last_user_prompt") c.lastPrompt.ifBlank { c.updated } else c.updated,
+                    timeIso = c.updated,
                     groupTag = groupNameMap[c.groupId],
                 ) { vm.openChat(c.id); onClose() }
             }
@@ -412,7 +411,7 @@ fun DrawerContent(vm: AppViewModel, onClose: () -> Unit, onOpen: (String) -> Uni
             } else if (convsOpen && standaloneConvs.isEmpty() && pinnedConvs.isEmpty()) {
                 item(key = "drawer_empty") {
                     Text(
-                        if (convFilterUnread) tr("没有未读对话") else tr("还没有对话"),
+                        tr("还没有对话"),
                         Modifier.padding(12.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
