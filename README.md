@@ -12,43 +12,43 @@
 
 **对话**
 
-<p><img src="docs/screenshots/home.jpg" width="160" alt="主页">
-<img src="docs/screenshots/voice-chat.jpg" width="160" alt="语音通话记录">
-<img src="docs/screenshots/live-voice.jpg" width="160" alt="实时语音">
-<img src="docs/screenshots/math.jpg" width="160" alt="数学公式">
-<img src="docs/screenshots/models.jpg" width="160" alt="选择模型">
-<img src="docs/screenshots/orchestrator.jpg" width="160" alt="Orchestrator">
-<img src="docs/screenshots/thinking.jpg" width="160" alt="思考强度"></p>
+<p><img src="docs/screenshots/v1.4/home.jpg" width="160" alt="主页">
+<img src="docs/screenshots/v1.4/voice-chat.jpg" width="160" alt="语音通话记录">
+<img src="docs/screenshots/v1.4/live-voice.jpg" width="160" alt="实时语音">
+<img src="docs/screenshots/v1.4/math.jpg" width="160" alt="数学公式">
+<img src="docs/screenshots/v1.4/models.jpg" width="160" alt="选择模型">
+<img src="docs/screenshots/v1.4/orchestrator.jpg" width="160" alt="Orchestrator">
+<img src="docs/screenshots/v1.4/thinking.jpg" width="160" alt="思考强度"></p>
 
 **输入**
 
-<p><img src="docs/screenshots/attach.jpg" width="160" alt="添加到会话">
-<img src="docs/screenshots/slash.jpg" width="160" alt="斜杠指令">
-<img src="docs/screenshots/mention.jpg" width="160" alt="提及"></p>
+<p><img src="docs/screenshots/v1.4/attach.jpg" width="160" alt="添加到会话">
+<img src="docs/screenshots/v1.4/slash.jpg" width="160" alt="斜杠指令">
+<img src="docs/screenshots/v1.4/mention.jpg" width="160" alt="提及"></p>
 
 **侧边栏与自动化**
 
-<p><img src="docs/screenshots/drawer.jpg" width="160" alt="侧边栏">
-<img src="docs/screenshots/new-automation.jpg" width="160" alt="新建自动化"></p>
+<p><img src="docs/screenshots/v1.4/drawer.jpg" width="160" alt="侧边栏">
+<img src="docs/screenshots/v1.4/new-automation.jpg" width="160" alt="新建自动化"></p>
 
 **浏览器与电脑实况**
 
-<p><img src="docs/screenshots/browser.jpg" width="160" alt="浏览器">
-<img src="docs/screenshots/tab-menu.jpg" width="160" alt="标签页菜单">
-<img src="docs/screenshots/pc-live.jpg" width="160" alt="电脑实况"></p>
+<p><img src="docs/screenshots/v1.4/browser.jpg" width="160" alt="浏览器">
+<img src="docs/screenshots/v1.4/tab-menu.jpg" width="160" alt="标签页菜单">
+<img src="docs/screenshots/v1.4/pc-live.jpg" width="160" alt="电脑实况"></p>
 
 **设置**
 
-<p><img src="docs/screenshots/settings.jpg" width="160" alt="设置">
-<img src="docs/screenshots/settings-2.jpg" width="160" alt="设置">
-<img src="docs/screenshots/usage.jpg" width="160" alt="用量">
-<img src="docs/screenshots/voice-settings.jpg" width="160" alt="实时语音设置">
-<img src="docs/screenshots/notifications.jpg" width="160" alt="消息推送">
-<img src="docs/screenshots/sandbox.jpg" width="160" alt="沙盒模式">
-<img src="docs/screenshots/link-open.jpg" width="160" alt="链接打开方式">
-<img src="docs/screenshots/theme.jpg" width="160" alt="主题风格与配色">
-<img src="docs/screenshots/font.jpg" width="160" alt="字体">
-<img src="docs/screenshots/language.jpg" width="160" alt="语言"></p>
+<p><img src="docs/screenshots/v1.4/settings.jpg" width="160" alt="设置">
+<img src="docs/screenshots/v1.4/settings-2.jpg" width="160" alt="设置">
+<img src="docs/screenshots/v1.4/usage.jpg" width="160" alt="用量">
+<img src="docs/screenshots/v1.4/voice-settings.jpg" width="160" alt="实时语音设置">
+<img src="docs/screenshots/v1.4/notifications.jpg" width="160" alt="消息推送">
+<img src="docs/screenshots/v1.4/sandbox.jpg" width="160" alt="沙盒模式">
+<img src="docs/screenshots/v1.4/link-open.jpg" width="160" alt="链接打开方式">
+<img src="docs/screenshots/v1.4/theme.jpg" width="160" alt="主题风格与配色">
+<img src="docs/screenshots/v1.4/font.jpg" width="160" alt="字体">
+<img src="docs/screenshots/v1.4/language.jpg" width="160" alt="语言"></p>
 
 ## 这是什么
 
