@@ -1,5 +1,7 @@
 package com.local.agremote.ui
 
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.PushPin
@@ -386,6 +388,16 @@ fun BrowserDialog(
         }
     }
 
+    // 静音的网站：页面打开时注入脚本把视频、音频设成静音（WebView 没有自带的静音开关）
+    var mutedSites by remember { mutableStateOf(vm.prefs.mutedSites) }
+    fun siteOf(u: String?) = runCatching { android.net.Uri.parse(u ?: "").host.orEmpty().removePrefix("www.") }.getOrDefault("")
+    fun applyMute(view: WebView?, url: String?) {
+        val host = siteOf(url)
+        if (host.isBlank()) return
+        val on = host in mutedSites
+        if (on || view?.getTag(R_MUTE_TAG) == true) view?.evaluateJavascript("($MUTE_JS)($on)", null)
+        view?.setTag(R_MUTE_TAG, on)
+    }
     val initTabs = remember {
         val tabs = savedTabs.first.toMutableList()
         var active = savedTabs.second.takeIf { id -> tabs.any { it.id == id } } ?: ""
@@ -524,6 +536,15 @@ fun BrowserDialog(
         else { activeTabId = tab.id; activeUrl = normalizeUrl(tab.url, vm.prefs.host); urlInput = tab.url }
     }
 
+
+    fun toggleMute(tab: BrowserTab) {
+        val host = siteOf(tab.url)
+        if (host.isBlank()) return
+        mutedSites = if (host in mutedSites) mutedSites - host else mutedSites + host
+        vm.prefs.mutedSites = mutedSites
+        if (siteOf(activeUrl) == host) applyMute(webViewRef, activeUrl)
+        vm.showToast(if (host in mutedSites) "已将 $host 静音" else "已取消 $host 的静音")
+    }
 
     // 关闭标签页后可以撤销（浏览器是单独的窗口，提示条放在这个窗口里）
     val tabUndoHost = remember { androidx.compose.material3.SnackbarHostState() }
@@ -947,6 +968,8 @@ fun BrowserDialog(
                                 runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
                             },
                             onExternal = { tab -> openWebLink(ctx, tab.url) },
+                            mutedSites = mutedSites,
+                            onMute = { tab -> toggleMute(tab) },
                         )
 
                         Box(Modifier.weight(if (showTabs) 0.0001f else 1f).fillMaxWidth().clipToBounds().background(surfaceColor)) {
@@ -1163,6 +1186,7 @@ fun BrowserDialog(
                                                     // 当前是主页，或正在用 about:blank 抹掉系统默认绿机器人报错页：不要动网址和 webError
                                                     if (activeUrl.isEmpty() || url == "about:blank") return
                                                     view?.evaluateJavascript(webLangJs, null)
+                                                    view?.setTag(R_MUTE_TAG, false); applyMute(view, url)
                                                     pageTranslated = false
                                                     loading = true
                                                     webError = null
@@ -1175,6 +1199,7 @@ fun BrowserDialog(
                                                     // 当前是主页，或 about:blank 占位页：不要覆盖网址和标题
                                                     if (activeUrl.isEmpty() || url == "about:blank") return
                                                     view?.evaluateJavascript(webLangJs, null)
+                                                    applyMute(view, url)
                                                     loading = false
                                                     pageCommitted = true
                                                     progress = 100
@@ -2459,6 +2484,7 @@ private fun ColumnScope.TabSwitcher(
     onNew: () -> Unit, onSelect: (BrowserTab) -> Unit, onClose: (BrowserTab) -> Unit, onDismiss: () -> Unit,
     onDuplicate: (BrowserTab) -> Unit, onPin: (BrowserTab) -> Unit, onCloseOthers: (BrowserTab) -> Unit,
     onCopyUrl: (BrowserTab) -> Unit, onShare: (BrowserTab) -> Unit, onExternal: (BrowserTab) -> Unit,
+    mutedSites: Set<String>, onMute: (BrowserTab) -> Unit,
 ) {
     Column(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2486,6 +2512,8 @@ private fun ColumnScope.TabSwitcher(
                 val swipeScope = rememberCoroutineScope()
                 var cardW by remember { mutableIntStateOf(1) }
                 var menu by remember(tab.id) { mutableStateOf(false) }
+                val tabSite = runCatching { android.net.Uri.parse(tab.url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+                val muted = tabSite.isNotBlank() && tabSite in mutedSites
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                 Box {
                 Surface(shape = RoundedCornerShape(20.dp), color = sheetCardColor(),
@@ -2520,6 +2548,8 @@ private fun ColumnScope.TabSwitcher(
                             Spacer(Modifier.width(6.dp))
                             Text(if (tab.url.isBlank()) tr("新标签页") else tab.title.ifBlank { tab.url }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (muted) Icon(Icons.AutoMirrored.Rounded.VolumeOff, tr("已静音"), Modifier.padding(start = 4.dp).size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             IconButton(onClick = { onClose(tab) }, modifier = Modifier.size(36.dp)) {
                                 Icon(Icons.Rounded.Close, tr("关闭标签页"), Modifier.size(16.dp))
                             }
@@ -2551,6 +2581,10 @@ private fun ColumnScope.TabSwitcher(
                         onClick = { menu = false; onDuplicate(tab) })
                     DropdownMenuItem(text = { Text(if (tab.pinned) tr("取消固定") else tr("固定标签页")) }, leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
                         onClick = { menu = false; onPin(tab) })
+                    if (hasUrl && tabSite.isNotBlank()) DropdownMenuItem(
+                        text = { Text(if (muted) tr("取消网站静音") else tr("将此网站静音")) },
+                        leadingIcon = { Icon(if (muted) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, null) },
+                        onClick = { menu = false; onMute(tab) })
                     if (tabs.size > 1) DropdownMenuItem(text = { Text(tr("关闭其他标签页")) }, leadingIcon = { Icon(Icons.Rounded.ClearAll, null) },
                         onClick = { menu = false; onCloseOthers(tab) })
                     DropdownMenuItem(text = { Text(tr("关闭标签页")) }, leadingIcon = { Icon(Icons.Rounded.Close, null) },
@@ -2632,6 +2666,15 @@ private fun openAppLink(ctx: android.content.Context, url: String, onToast: (Str
 }
 
 /** 取出页面上要翻译的文字（跳过脚本、样式、代码），节点存在 window.__agr 里；已翻过的取原文。返回 JSON 数组。 */
+/** WebView 上记“这个页面是否被我们静音过”的 tag key（取消静音时只在静音过的页面上跑脚本） */
+private const val R_MUTE_TAG = 0x7A6E0001
+
+/**
+ * 网站静音：把页面里的视频、音频设成静音，之后新出现的、开始播放的也一样。
+ * 只恢复被我们静音的那些（网页自己静音播放的视频不会被打开声音）。
+ */
+private const val MUTE_JS = """function(on){window.__agMuted=on;var f=function(e){try{if(on){if(!e.muted){e.muted=true;e.__agm=1;}}else if(e.__agm){e.muted=false;e.__agm=0;}}catch(_){}};document.querySelectorAll('video,audio').forEach(f);if(!window.__agMuteHook){window.__agMuteHook=1;document.addEventListener('play',function(e){var t=e.target;if(window.__agMuted&&t&&!t.muted&&'muted' in t){t.muted=true;t.__agm=1;}},true);new MutationObserver(function(){if(window.__agMuted)document.querySelectorAll('video,audio').forEach(function(e){if(!e.muted){e.muted=true;e.__agm=1;}});}).observe(document.documentElement,{childList:true,subtree:true});}}"""
+
 private const val PAGE_TEXT_JS = """(function(){var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentElement;if(!p)return 2;var t=p.tagName;if(t==='SCRIPT'||t==='STYLE'||t==='NOSCRIPT'||t==='CODE'||t==='PRE'||t==='TEXTAREA')return 2;var v=n.__o!=null?n.__o:n.nodeValue;if(!v||v.trim().length<2)return 2;return 1;}});var a=[],n;window.__agr=[];while((n=w.nextNode())&&a.length<3000){window.__agr.push(n);a.push((n.__o!=null?n.__o:n.nodeValue).trim());}return JSON.stringify(a);})()"""
 
 /** 按“原文 → 译文”换上译文（原文存在节点的 __o 上，保留前后空白）。 */

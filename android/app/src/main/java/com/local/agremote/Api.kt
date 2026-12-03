@@ -406,6 +406,10 @@ class Prefs(ctx: Context) {
     var browserTabs: String
         get() = sp.getString("browser_tabs", "") ?: ""
         set(v) = sp.edit().putString("browser_tabs", v).apply()
+    /** 手机浏览器里静音的网站（域名） */
+    var mutedSites: Set<String>
+        get() = sp.getStringSet("muted_sites", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("muted_sites", v).apply()
     /** 电脑实况画质档位：smooth / balanced / clear / ultra / custom。 */
     var streamQuality: String
         get() = sp.getString("stream_quality", "balanced") ?: "balanced"
