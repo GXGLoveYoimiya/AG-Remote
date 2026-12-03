@@ -788,7 +788,9 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
             val tf = appTypeface ?: android.graphics.Typeface.DEFAULT
             if (tv.typeface != tf) tv.typeface = tf
             if (tv.tag != processed) {
-                markwon.setParsedMarkdown(tv, alignInlineMath(markwon, markwon.toMarkdown(processed)) { tv.width - tv.totalPaddingLeft - tv.totalPaddingRight })
+                val md = alignInlineMath(markwon, markwon.toMarkdown(processed)) { tv.width - tv.totalPaddingLeft - tv.totalPaddingRight }
+                markwon.setParsedMarkdown(tv, md)
+                fitInlineMath(tv, md)
                 tv.tag = processed
             }
         },
@@ -797,8 +799,8 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
 
 
 /**
- * 行内公式对齐：公式插件把公式的中心对在文字基线上（看起来往下掉半格），还会改这一行的行高。
- * 换成 [InlineMathSpan]：公式中心对准这一行文字的中线，只有公式比字高时才撑开行距。
+ * 行内公式换成 [InlineMathSpan]：公式的基线对齐文字基线（和正常排版一样），左右多余的留白去掉，
+ * 只有公式比字高时才撑开行距；比一行还宽的由公式插件缩到一行宽。
  */
 private fun alignInlineMath(markwon: Markwon, src: android.text.Spanned, textWidth: () -> Int): android.text.Spanned {
     val spans = src.getSpans(0, src.length, io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan::class.java)
@@ -817,47 +819,152 @@ private fun alignInlineMath(markwon: Markwon, src: android.text.Spanned, textWid
 }
 
 private class InlineMathSpan(theme: io.noties.markwon.core.MarkwonTheme, private val d: io.noties.markwon.image.AsyncDrawable,
-                             private val maxWidth: () -> Int) :
-    io.noties.markwon.image.AsyncDrawableSpan(theme, d, ALIGN_CENTER, false) {
+                             val maxWidth: () -> Int) :
+    io.noties.markwon.image.AsyncDrawableSpan(theme, d, ALIGN_BASELINE, false) {
 
-    /** 公式比这一行能用的宽度还宽时缩小（竖屏长公式不再被右边截掉） */
-    private fun scale(): Float {
-        val w = d.bounds.width()
-        val max = maxWidth()
-        return if (w > 0 && max in 1 until w) max.toFloat() / w else 1f
+    private fun icon() = (d.result as? ru.noties.jlatexmath.JLatexMathDrawable)?.icon()
+
+    /** 公式图片实际大小 / 原始大小（插件会把比一行还宽的公式缩到一行宽） */
+    private fun ratio(): Float {
+        val ih = icon()?.iconHeight ?: return 1f
+        return if (ih > 0) d.bounds.height().toFloat() / ih else 1f
+    }
+
+    /** 公式库在公式四周各留了约 0.18 个字宽的空白：左右只留一点，公式和中文标点、和相邻的另一段公式之间不再有空隙 */
+    private fun trim(textSize: Float): Pair<Float, Float> {
+        val ins = icon()?.insets ?: return 0f to 0f
+        val keep = textSize * 0.05f
+        val r = ratio()
+        return (ins.left * r - keep).coerceAtLeast(0f) to (ins.right * r - keep).coerceAtLeast(0f)
+    }
+
+    fun ready() = d.hasResult()
+
+    fun widthPx(textSize: Float): Int {
+        val (l, r) = trim(textSize)
+        return (d.bounds.width() - l - r + 0.5f).toInt().coerceAtLeast(1)
+    }
+
+    /** 公式基线以下的高度；拿不到时返回 null，按居中摆放 */
+    private fun depth(): Float? = icon()?.let { it.iconDepth * ratio() }
+
+    private fun prepare(paint: android.graphics.Paint, canvasWidth: Int = 0) {
+        // 公式图片要先知道一行有多宽才会定下尺寸（原来的 span 在 draw 里做这一步，这里替换掉了，得自己做）
+        val w = maxWidth().takeIf { it > 0 } ?: canvasWidth
+        if (w > 0) d.initWithKnownDimensions(w, paint.textSize)
+    }
+
+    /** 公式顶部相对基线的位置 */
+    private fun topFromBaseline(paint: android.graphics.Paint): Float {
+        val h = d.bounds.height().toFloat()
+        val dep = depth()
+        if (dep != null) return -(h - dep)
+        val p = paint.fontMetricsInt
+        return (p.ascent + p.descent) / 2f - h / 2f
     }
 
     override fun getSize(paint: android.graphics.Paint, text: CharSequence?, start: Int, end: Int, fm: android.graphics.Paint.FontMetricsInt?): Int {
-        // 公式图片要先知道一行有多宽才会定下尺寸（原来的 span 在 draw 里做这一步，这里替换掉了，得自己做）
-        maxWidth().takeIf { it > 0 }?.let { d.initWithKnownDimensions(it, paint.textSize) }
+        prepare(paint)
         if (!d.hasResult()) return (paint.measureText(text, start, end) + 0.5f).toInt()
-        val b = d.bounds
-        val k = scale()
-        val h = (b.height() * k).toInt()
         if (fm != null) {
             val p = paint.fontMetricsInt
-            val center = (p.ascent + p.descent) / 2
-            val top = center - h / 2
-            val bottom = top + h
+            val top = kotlin.math.floor(topFromBaseline(paint)).toInt()
+            val bottom = kotlin.math.ceil(topFromBaseline(paint) + d.bounds.height()).toInt()
             fm.ascent = minOf(p.ascent, top); fm.top = minOf(p.top, top)
             fm.descent = maxOf(p.descent, bottom); fm.bottom = maxOf(p.bottom, bottom)
         }
-        return (b.right * k).toInt()
+        return widthPx(paint.textSize)
     }
 
     override fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float,
                       top: Int, y: Int, bottom: Int, paint: android.graphics.Paint) {
-        d.initWithKnownDimensions(maxWidth().takeIf { it > 0 } ?: canvas.width, paint.textSize)
+        prepare(paint, canvas.width)
         if (!d.hasResult()) return
-        val p = paint.fontMetricsInt
-        val center = y + (p.ascent + p.descent) / 2f
-        val k = scale()
         val save = canvas.save()
-        canvas.translate(x, center - d.bounds.height() * k / 2f)
-        canvas.scale(k, k)
+        canvas.translate(x - trim(paint.textSize).first, y + topFromBaseline(paint))
         d.draw(canvas)
         canvas.restoreToCount(save)
     }
+}
+
+/** 拆开的行内公式之间的分隔符：关系符（= ≈ ≤ …）前 / 加减号前；排版时换成可折行或不可折行 */
+internal const val MATH_SEP_REL = '\u200B'
+internal const val MATH_SEP_BIN = '\u2063'
+private const val NO_BREAK = '\u2060'
+private const val ZW_BREAK = '\u200B'
+private const val TAG_MATH_SRC = 0x7A6E0002
+private const val TAG_MATH_LISTENER = 0x7A6E0003
+
+/**
+ * 长公式折行：拆开的一条公式整条放得下一行时，几段之间都不许折行（整条一起换到下一行）；
+ * 放不下才允许在关系符处折；某一段关系式自己还放不下，再允许在它的加减号处折。
+ * 要等公式图片都画好、知道宽度后才能算，所以晚一点再改一次文字。
+ */
+private fun fitInlineMath(tv: android.widget.TextView, original: android.text.Spanned, tries: Int = 0) {
+    tv.setTag(TAG_MATH_SRC, original)
+    if (tv.getTag(TAG_MATH_LISTENER) == null) {
+        tv.setTag(TAG_MATH_LISTENER, true)
+        // 宽度变了（比如转屏）就按新宽度重新算
+        tv.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or, _ ->
+            if (r - l != or - ol) (v.getTag(TAG_MATH_SRC) as? android.text.Spanned)?.let { fitInlineMath(v as android.widget.TextView, it) }
+        }
+    }
+    tv.postDelayed({
+        if (tv.getTag(TAG_MATH_SRC) !== original) return@postDelayed
+        val spans = original.getSpans(0, original.length, InlineMathSpan::class.java).sortedBy { original.getSpanStart(it) }
+        if (spans.size < 2) return@postDelayed
+        if (tv.width == 0 || spans.any { !it.ready() }) {
+            if (tries < 50) fitInlineMath(tv, original, tries + 1)
+            return@postDelayed
+        }
+        val ts = tv.paint.textSize
+        val sb = android.text.SpannableStringBuilder(original)
+        fun sepAfter(k: Int): Char? {
+            val e = original.getSpanEnd(spans[k])
+            if (k + 1 >= spans.size || original.getSpanStart(spans[k + 1]) != e + 1) return null
+            return original[e].takeIf { it == MATH_SEP_REL || it == MATH_SEP_BIN }
+        }
+        var changed = false
+        var i = 0
+        while (i < spans.size) {
+            var j = i
+            while (j + 1 < spans.size && sepAfter(j) != null) j++
+            if (j > i) {
+                val line = spans[i].maxWidth()
+                val total = (i..j).sumOf { spans[it].widthPx(ts) }
+                // 按关系符分成几段关系式（每段里可能还有加减号处的切点）
+                val rels = mutableListOf<IntRange>()
+                var a = i
+                while (a <= j) {
+                    var b = a
+                    while (b < j && sepAfter(b) == MATH_SEP_BIN) b++
+                    rels += a..b
+                    a = b + 1
+                }
+                rels.forEachIndexed { n, r ->
+                    val relW = r.sumOf { spans[it].widthPx(ts) }
+                    for (k in r.first until r.last) { // 加减号处：这段关系式一行放不下才许折
+                        val pos = original.getSpanEnd(spans[k])
+                        sb.replace(pos, pos + 1, (if (relW > line) ZW_BREAK else NO_BREAK).toString()); changed = true
+                    }
+                    if (n + 1 < rels.size) { // 关系符处
+                        val nextW = rels[n + 1].sumOf { spans[it].widthPx(ts) }
+                        val c = when {
+                            total <= line -> NO_BREAK   // 整条放得下：不折
+                            nextW > line -> '\n'        // 下一段关系式自己就超过一行：从关系符另起一行，再在它的加减号处折
+                            else -> ZW_BREAK            // 放不下时可以在这里折
+                        }
+                        val pos = original.getSpanEnd(spans[r.last])
+                        sb.replace(pos, pos + 1, c.toString()); changed = true
+                    }
+                }
+            }
+            i = j + 1
+        }
+        if (!changed) return@postDelayed
+        tv.setText(sb, android.widget.TextView.BufferType.SPANNABLE)
+        io.noties.markwon.image.AsyncDrawableScheduler.schedule(tv)
+    }, if (tries == 0) 0L else 60L)
 }
 
 /**
@@ -890,17 +997,46 @@ internal fun normalizeMath(src: String): String {
         last = m.range.last + 1
     }
     out.append(conv(t.substring(last)))
-    // 3) 长的行内公式在最外层的 = ≈ ≤ ≥ ≠ 前拆成几段，段与段之间可以折行（整条公式是一张图，本身不能折行）
-    val split = Regex("\u0000([^\u0001]*)\u0001").replace(out) { m ->
-        splitInlineMath(m.groupValues[1]).joinToString(" ") { "\u0000" + it + "\u0001" }
-    }
+    // 3) 长的行内公式先在最外层的 = ≈ ≤ ≥ ≠ 前拆段，某段还很长再在加减号前拆（整条公式是一张图，本身不能折行）。
+    //    段与段之间放分隔符，真正在哪折行由排版时按宽度决定（fitInlineMath）
+    var split = Regex("\u0000([^\u0001]*)\u0001").replace(out) { m -> joinMathPieces(m.groupValues[1]) }
+    // 4) 公式和紧挨着的标点之间不许折行（不然冒号、逗号会跑到下一行开头，左括号会留在上一行末尾）
+    split = Regex("\u0001(?=[，。：；！？、）」』》,.:;!?)\\]])").replace(split, "\u0001\u2060")
+    split = Regex("(?<=[（「『《(\\[])\u0000").replace(split, "\u2060\u0000")
     return split.replace("\u0000", "$$").replace("\u0001", "$$").replace(Regex("\n{3,}"), "\n\n")
 }
 
-/** 把一条行内公式在最外层（不在 {}、\left…\right 里）的关系符前切开；短公式和带环境的不切 */
-internal fun splitInlineMath(body: String): List<String> {
+/**
+ * 一条行内公式 → 拆好的几段（\u0000…\u0001 包着），段之间是 [MATH_SEP_REL] / [MATH_SEP_BIN]。
+ * 拆开后运算符两边的间距要自己补：前一段末尾补上运算符左边的空（换行时它在行尾，看不见）；
+ * 加减号在一段开头会被当成正负号、右边没有空，所以在它后面也补上。
+ */
+internal fun joinMathPieces(body: String): String {
+    val pieces = mutableListOf<Pair<String, Char?>>() // 段 + 它前面的分隔符
+    splitInlineMath(body).forEachIndexed { ri, r ->
+        splitBinaryMath(r).forEachIndexed { bi, piece ->
+            pieces += piece to (if (ri == 0 && bi == 0) null else if (bi == 0) MATH_SEP_REL else MATH_SEP_BIN)
+        }
+    }
+    if (pieces.size == 1) return "\u0000" + body + "\u0001"
+    val sb = StringBuilder()
+    pieces.forEachIndexed { k, (piece, sep) ->
+        var text = piece
+        if (sep == MATH_SEP_BIN) { // 运算符右边的空
+            val op = Regex("^\\\\[A-Za-z]+").find(text)?.value ?: text.take(1)
+            text = op + "\\:" + text.substring(op.length)
+        }
+        val next = pieces.getOrNull(k + 1)?.second
+        if (next == MATH_SEP_REL) text += "\\;" else if (next == MATH_SEP_BIN) text += "\\:" // 运算符左边的空
+        if (sep != null) sb.append(sep)
+        sb.append('\u0000').append(text).append('\u0001')
+    }
+    return sb.toString()
+}
+
+/** 在最外层（不在 {} () [] 和 \left…\right 里）找切点；短公式、带环境的、括号配不上的不切 */
+private fun topLevelCuts(body: String, onCommand: (name: String, at: Int) -> Boolean, onChar: (c: Char, at: Int) -> Boolean): List<String> {
     if (body.length < 30 || body.contains("\\begin")) return listOf(body)
-    val rel = setOf("\\approx", "\\leq", "\\geq", "\\neq", "\\le", "\\ge", "\\ne", "\\equiv")
     val cmd = Regex("\\\\[A-Za-z]+")
     val cuts = mutableListOf<Int>()
     var depth = 0
@@ -913,15 +1049,15 @@ internal fun splitInlineMath(body: String): List<String> {
             when (name) {
                 "\\left" -> depth++
                 "\\right" -> depth--
-                else -> if (depth == 0 && i > 0 && name in rel) cuts += i
+                else -> if (depth == 0 && i > 0 && onCommand(name, i)) cuts += i
             }
             i += name.length
             continue
         }
         when {
-            c == '{' -> depth++
-            c == '}' -> depth--
-            c == '=' && depth == 0 && i > 0 -> cuts += i
+            c == '{' || c == '(' || c == '[' -> depth++ // 括号里面的不拆：(a-b)^2 里的减号、(x=1) 里的等号
+            c == '}' || c == ')' || c == ']' -> depth--
+            depth == 0 && i > 0 && onChar(c, i) -> cuts += i
         }
         i++
     }
@@ -935,6 +1071,22 @@ internal fun splitInlineMath(body: String): List<String> {
     }
     body.substring(from).trim().takeIf { it.isNotEmpty() }?.let { parts += it }
     return if (parts.size > 1) parts else listOf(body)
+}
+
+/** 关系符（= ≈ ≤ ≥ ≠ ≡）前切开 */
+internal fun splitInlineMath(body: String): List<String> {
+    val rel = setOf("\\approx", "\\leq", "\\geq", "\\neq", "\\le", "\\ge", "\\ne", "\\equiv")
+    return topLevelCuts(body, { name, _ -> name in rel }, { c, _ -> c == '=' })
+}
+
+/** 二元加减号（+ − ± ∓ · ×）前切开；正负号（前面是运算符或开头的）不切 */
+internal fun splitBinaryMath(body: String): List<String> {
+    val ops = setOf("\\pm", "\\mp", "\\cdot", "\\times")
+    fun binaryAt(at: Int): Boolean {
+        val prev = body.substring(0, at).trimEnd().lastOrNull() ?: return false
+        return prev.isLetterOrDigit() || prev in ")]}|!'"
+    }
+    return topLevelCuts(body, { name, at -> name in ops && binaryAt(at) }, { c, at -> (c == '+' || c == '-') && binaryAt(at) })
 }
 
 /** 只打开网页类链接；对 http(s) 优先直接指定系统默认浏览器包名，避免被 B 站/知乎/淘宝等 App Links 劫持。 */
