@@ -2626,32 +2626,37 @@ async function manageGroup(b) {
 
 // ---------------- 连接器：已装插件（带登录授权的）+ MCP 服务 ----------------
 async function listConnectors() {
-  const st = await freshJetbox();
-  const plugins = st.userConfig?.plugins || {};
+  // 只读电脑端 Customizations 用的那份：GetAllPlugins（已装插件）+ 用户自己加的 MCP 服务。
+  // 插件自带的 MCP 服务归在插件名下，不单独列（电脑端也是这样）
+  const [pr, st] = await Promise.all([rpc('GetAllPlugins', {}), freshJetbox().catch(() => null)]);
+  const jbPlugins = st?.userConfig?.plugins || {};
   const out = [];
-  for (const [key, cfg] of Object.entries(plugins)) {
-    let manifest = {};
-    const dir = cfg.installDir || join(process.env.USERPROFILE || '', '.gemini', 'config', 'plugins', key);
-    try { manifest = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')); } catch {}
+  for (const pl of (pr.plugins || [])) {
+    if (pl.isBuiltin) continue; // 内置插件（如 Swarm）不算你装的
+    const key = pl.name || '';
+    if (!key) continue;
+    const cfg = jbPlugins[key] || {};
     let auth = [];
     try { auth = (await rpc('ListPluginAuthProviders', { plugin: key }, 8000)).providers || []; } catch {}
+    const logo = String(pl.logo || '');
     out.push({
       key, kind: 'plugin',
-      name: manifest.displayName || manifest.name || key,
-      description: manifest.description || '',
-      // 插件自带的图标多是相对路径（如 assets/logo.png）：改成 plugin-logo:<key>，由 /api/logo 从电脑上的插件目录读出来
-      logo: /^https?:\/\//.test(manifest.logo || '') ? manifest.logo : (manifest.logo ? `plugin-logo:${key}` : ''),
-      enabled: cfg.enabled !== false,
+      name: pl.displayName || key,
+      description: pl.description || '',
+      // 插件目录里的本地图标：由 /api/logo 从电脑上读出来
+      logo: /^https?:\/\//.test(logo) ? logo : (logo ? `plugin-logo:${key}` : ''),
+      enabled: (cfg.enabled ?? pl.userConfig?.enabled) !== false,
       connected: auth.length ? auth.some(a => a.connected) : null,
       account: auth.map(a => a.identity).filter(Boolean)[0] || '',
       needsAuth: auth.some(a => a.needsAuth && !a.optional),
-      prompts: Array.isArray(manifest.suggestedPrompts) ? manifest.suggestedPrompts.map(String).slice(0, 10) : [],
-      skills: (() => { try { return readdirSync(join(dir, 'skills'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch { return []; } })(),
+      prompts: Array.isArray(pl.suggestedPrompts) ? pl.suggestedPrompts.map(String).slice(0, 10) : [],
+      skills: (pl.skills || []).map(k => k.name).filter(Boolean),
     });
   }
   let mcp = [];
   try { mcp = (await rpc('GetMcpServerStates', {})).states || []; } catch {}
   for (const x of mcp) {
+    if (x.spec?.pluginName) continue;
     out.push({
       key: x.spec?.serverName || x.spec?.name || x.serverInfo?.name || '', kind: 'mcp',
       name: x.spec?.serverName || x.spec?.name || x.serverInfo?.name || '',
@@ -2996,7 +3001,8 @@ async function dl(){
     }
     if (path === '/api/mcp' && req.method === 'GET') {
       const r = await rpc('GetMcpServerStates', {});
-      return send(res, 200, { loading: !!r.isLoading, servers: (r.states || []).map(x => ({
+      // 同电脑端 Customizations：插件自带的 MCP 服务归在插件里，这里只列用户自己加的
+      return send(res, 200, { loading: !!r.isLoading, servers: (r.states || []).filter(x => !x.spec?.pluginName).map(x => ({
         name: x.spec?.serverName || x.spec?.name || x.serverInfo?.name || '',
         status: short(x.status, 'MCP_SERVER_STATUS_'),
         error: x.error || '',
