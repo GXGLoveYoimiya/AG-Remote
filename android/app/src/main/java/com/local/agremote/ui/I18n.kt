@@ -668,6 +668,8 @@ object I18n {
         "一段文字" to "一段文字",
         "发送到当前会话" to "傳送到目前對話",
         "文件太大，手机内存放不下" to "檔案太大，手機記憶體放不下",
+        "上传失败" to "上傳失敗",
+        "本地缓存文件不存在" to "本機快取檔案不存在",
     )
 
     private val zhHK by lazy { buildZhHk() }
@@ -694,6 +696,8 @@ object I18n {
         "一段文字" to "一段文字",
         "发送到当前会话" to "發送到目前對話",
         "文件太大，手机内存放不下" to "檔案太大，手機記憶體裝唔落",
+        "上传失败" to "上載失敗",
+        "本地缓存文件不存在" to "本機快取檔案不存在",
     )
 
     private val ja by lazy { buildJa() }
@@ -1239,6 +1243,8 @@ object I18n {
         "一段文字" to "テキスト",
         "发送到当前会话" to "現在の会話に送信",
         "文件太大，手机内存放不下" to "ファイルが大きすぎてデバイスのメモリに収まりません",
+        "上传失败" to "アップロードに失敗",
+        "本地缓存文件不存在" to "ローカルキャッシュファイルが見つかりません",
     )
 
     private val en by lazy { buildEn() }
@@ -1784,6 +1790,8 @@ object I18n {
         "一段文字" to "Text",
         "发送到当前会话" to "Send to current chat",
         "文件太大，手机内存放不下" to "File is too large for device memory",
+        "上传失败" to "Upload failed",
+        "本地缓存文件不存在" to "Local cache file not found",
     )
 
     private val ko by lazy { buildKo() }
@@ -2478,6 +2486,8 @@ object I18n {
         "一段文字" to "텍스트",
         "发送到当前会话" to "현재 대화로 보내기",
         "文件太大，手机内存放不下" to "파일이 너무 커서 기기 메모리에 담을 수 없습니다",
+        "上传失败" to "업로드 실패",
+        "本地缓存文件不存在" to "로컬 캐시 파일을 찾을 수 없습니다",
     )
 
     private val es by lazy { buildEs() }
@@ -3183,6 +3193,8 @@ object I18n {
         "一段文字" to "Texto",
         "发送到当前会话" to "Enviar al chat actual",
         "文件太大，手机内存放不下" to "El archivo es demasiado grande para la memoria del dispositivo",
+        "上传失败" to "Error al subir",
+        "本地缓存文件不存在" to "No se encontró el archivo de caché local",
     )
 
     private val fr by lazy { buildFr() }
@@ -3888,6 +3900,8 @@ object I18n {
         "一段文字" to "Texte",
         "发送到当前会话" to "Envoyer dans la discussion actuelle",
         "文件太大，手机内存放不下" to "Fichier trop volumineux pour la mémoire de l'appareil",
+        "上传失败" to "Échec du téléversement",
+        "本地缓存文件不存在" to "Fichier de cache local introuvable",
     )
 
     private val de by lazy { buildDe() }
@@ -4593,6 +4607,8 @@ object I18n {
         "一段文字" to "Text",
         "发送到当前会话" to "An aktuellen Chat senden",
         "文件太大，手机内存放不下" to "Datei ist zu groß für den Gerätespeicher",
+        "上传失败" to "Upload fehlgeschlagen",
+        "本地缓存文件不存在" to "Lokale Cachedatei nicht gefunden",
     )
 
     private val ru by lazy { buildRu() }
@@ -5298,6 +5314,8 @@ object I18n {
         "一段文字" to "Текст",
         "发送到当前会话" to "Отправить в текущий чат",
         "文件太大，手机内存放不下" to "Файл слишком велик для памяти устройства",
+        "上传失败" to "Ошибка загрузки",
+        "本地缓存文件不存在" to "Локальный файл кэша не найден",
     )
 
     private val pt by lazy { buildPt() }
@@ -6003,6 +6021,8 @@ object I18n {
         "一段文字" to "Texto",
         "发送到当前会话" to "Enviar para a conversa atual",
         "文件太大，手机内存放不下" to "Arquivo grande demais para a memória do dispositivo",
+        "上传失败" to "Falha no envio",
+        "本地缓存文件不存在" to "Arquivo de cache local não encontrado",
     )
 
     private val tables by lazy { buildTables() }

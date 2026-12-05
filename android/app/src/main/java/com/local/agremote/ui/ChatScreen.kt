@@ -3331,7 +3331,7 @@ private fun AttachmentChip(a: com.local.agremote.Attachment, onOpen: () -> Unit,
                     Column {
                         Text(a.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 140.dp))
-                        Text("${(a.size + 1023) / 1024} KB", style = MaterialTheme.typography.labelSmall,
+                        Text(formatFileSize(a.size), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(18.dp))
@@ -3343,6 +3343,13 @@ private fun AttachmentChip(a: com.local.agremote.Attachment, onOpen: () -> Unit,
             Icon(Icons.Rounded.Close, "移除", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
         }
     }
+}
+
+/** 格式化文件大小（KB / MB / GB）。 */
+private fun formatFileSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+    bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    else -> "${(bytes + 1023L) / 1024L} KB"
 }
 
 /** 汉字和英文/数字之间补一个空格（“与Gemini对话” → “与 Gemini 对话”）。 */

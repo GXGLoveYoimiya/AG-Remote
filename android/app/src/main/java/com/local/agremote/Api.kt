@@ -6,7 +6,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -32,8 +34,16 @@ data class Conversation(
     val projectId: String = "",
 )
 
-/** 要随消息发给 agent 的附件（照片、文件）。 */
-data class Attachment(val name: String, val mime: String, val base64: String, val size: Int, val thumb: android.graphics.Bitmap? = null)
+/** 要随消息发给 agent 的附件（照片、文件）。大于 16MB 的非图片文件只记本地缓存文件，发送前再流式上传。 */
+data class Attachment(
+    val name: String,
+    val mime: String,
+    val base64: String,
+    val size: Long,
+    val thumb: android.graphics.Bitmap? = null,
+    val localFile: java.io.File? = null,
+    val remotePath: String = "",
+)
 
 /** 已发出消息里带的附件（文件在电脑上，图片按需再取）。 */
 /** 消息里 @ 的连接器（插件），和电脑上输入框里的小标签一样。 */
@@ -535,6 +545,13 @@ class Api(private val prefs: Prefs) {
         .writeTimeout(60, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
+    /** 大文件流式上传专用：读写超时放宽到 30 分钟，防止大文件在弱网或 Tailscale 下传到一半超时。 */
+    private val uploadClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.MINUTES)
+        .readTimeout(30, TimeUnit.MINUTES)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
 
     private fun req(path: String) = Request.Builder().url(prefs.base + path)
         .header("Authorization", "Bearer ${prefs.token}")
@@ -655,8 +672,37 @@ class Api(private val prefs: Prefs) {
         l.forEach { a.put(JSONObject().put("key", it.key).put("kind", it.kind).put("name", it.name)) }
     }
 
+    /** 流式上传大文件到电脑，返回电脑端保存后的绝对路径。 */
+    suspend fun uploadFile(file: java.io.File, name: String, mime: String): String = withContext(Dispatchers.IO) {
+        if (!file.exists()) throw IOException("本地缓存文件不存在")
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        val safeMime = mime.ifBlank { "application/octet-stream" }
+        val mediaType = runCatching { safeMime.toMediaType() }.getOrNull() ?: "application/octet-stream".toMediaType()
+        val body = object : RequestBody() {
+            override fun contentType() = mediaType
+            override fun contentLength() = file.length()
+            override fun writeTo(sink: BufferedSink) {
+                val buf = ByteArray(64 * 1024)
+                file.inputStream().use { ins ->
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        sink.write(buf, 0, n)
+                    }
+                }
+            }
+        }
+        val r = req("/api/upload?name=${enc(name)}&mime=${enc(safeMime)}").post(body).build()
+        callWith(uploadClient, r).getString("path")
+    }
+
     private fun attachmentsJson(list: List<Attachment>) = JSONArray().apply {
-        list.forEach { put(JSONObject().put("mime", it.mime).put("name", it.name).put("data", it.base64)) }
+        list.forEach {
+            val o = JSONObject().put("mime", it.mime).put("name", it.name)
+            if (it.remotePath.isNotBlank()) o.put("path", it.remotePath)
+            else o.put("data", it.base64)
+            put(o)
+        }
     }
 
     // ---------- Skills / MCP 连接器 / 官方中文词条 ----------

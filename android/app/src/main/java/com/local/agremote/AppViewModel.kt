@@ -57,6 +57,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val api = Api(prefs).also { Translator.api = it }
     private val chatCache = ChatCache(app)
 
+    init {
+        viewModelScope.launch(Dispatchers.IO) { Attachments.cleanOldUploads(app) }
+    }
+
     private val _paired = MutableStateFlow(prefs.token.isNotBlank())
     val paired = _paired.asStateFlow()
 
@@ -278,11 +282,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val pendingShare = _pendingShare.asStateFlow()
 
     fun receiveShare(uris: List<android.net.Uri>, text: String) {
-        val cleanText = text.trim()
-        if (uris.isEmpty() && cleanText.isEmpty()) return
         val ctx = getApplication<Application>()
         val names = uris.map { Attachments.displayName(ctx, it) }
+        val cleanText = if (uris.isNotEmpty()) filterShareText(text, uris, names) else text.trim()
+        if (uris.isEmpty() && cleanText.isEmpty()) return
         _pendingShare.value = PendingShare(uris, names, cleanText)
+    }
+
+    /** 有文件 Uri 时，去掉文件管理器顺带塞进分享文字里的文件名、路径、content/file 链接及 Uri 字符串。 */
+    private fun filterShareText(text: String, uris: List<android.net.Uri>, names: List<String>): String {
+        val nameSet = names.toSet()
+        val stemSet = names.mapNotNull { n ->
+            val idx = n.lastIndexOf('.')
+            if (idx > 0) n.substring(0, idx) else null
+        }.toSet()
+        val uriSet = buildSet {
+            uris.forEach { u ->
+                val s = u.toString()
+                add(s)
+                runCatching { android.net.Uri.decode(s) }.getOrNull()?.let { add(it) }
+            }
+        }
+        return text.lines().filterNot { line ->
+            val s = line.trim()
+            s.isNotEmpty() && (
+                s in nameSet ||
+                s in stemSet ||
+                s in uriSet ||
+                s.startsWith("/") ||
+                (s.length >= 3 && s[0].isLetter() && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) ||
+                s.startsWith("content://", ignoreCase = true) ||
+                s.startsWith("file://", ignoreCase = true)
+            )
+        }.joinToString("\n").trim()
     }
 
     fun dismissPendingShare() { _pendingShare.value = null }
@@ -837,7 +869,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_attachments.value.size >= 10) { _toast.tryEmit("最多 10 个附件"); return }
         _attachments.value = _attachments.value + a
     }
-    fun removeAttachment(a: Attachment) { _attachments.value = _attachments.value - a }
+    fun removeAttachment(a: Attachment) {
+        _attachments.value = _attachments.value - a
+        a.localFile?.let { f -> viewModelScope.launch(Dispatchers.IO) { runCatching { f.delete() } } }
+    }
 
     /** 输入框上方 @ 的连接器（和电脑上一样，发送时作为上下文带过去）。 */
     private val _mentions = MutableStateFlow<List<Connector>>(emptyList())
@@ -1187,6 +1222,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _activeHostId.value = h.id
         _paired.value = h.token.isNotBlank()
         if (reconnect) {
+            if (_attachments.value.any { it.remotePath.isNotBlank() }) {
+                _attachments.value = _attachments.value.map { it.copy(remotePath = "") }
+            }
             WatchService.restart(getApplication()) // 后台通知也改连新电脑
             stop()
             _link.value = Link.Connecting
@@ -1885,15 +1923,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             pendingBase = cur.steps.count { it.kind == "user" } + cur.queued.size)
         onDone(true)
         viewModelScope.launch {
+            // 先把大于 16MB 的本地缓存文件逐个流式上传到电脑，拿到电脑端路径后再发消息
+            val prepared = files.toMutableList()
+            val uploadErr = runCatching {
+                for (idx in prepared.indices) {
+                    val a = prepared[idx]
+                    val f = a.localFile
+                    if (f != null && a.remotePath.isBlank()) {
+                        val path = api.uploadFile(f, a.name, a.mime)
+                        prepared[idx] = a.copy(remotePath = path)
+                    }
+                }
+            }.exceptionOrNull()
+            if (uploadErr != null) {
+                _toast.tryEmit("上传失败：" + err(uploadErr))
+                if (_chat.value.id == id) {
+                    _chat.value = _chat.value.copy(pending = null, pendingFiles = emptyList(), pendingMentions = emptyList())
+                    _attachments.value = prepared
+                    _mentions.value = ms
+                    _slashChips.value = scs
+                    if (text.isNotBlank()) insertDraft(text)
+                }
+                return@launch
+            }
+            fun cleanLocalUploads() {
+                viewModelScope.launch(Dispatchers.IO) {
+                    prepared.forEach { a -> a.localFile?.let { f -> runCatching { f.delete() } } }
+                }
+            }
             if (id == null) {
                 val proj = newChatProject
                 runCatching {
                     api.newConversation(
-                        fullText, model, files, projectId = proj, mentions = ms,
+                        fullText, model, prepared, projectId = proj, mentions = ms,
                         orchestratorModel = orchModel, orchestratorExecutorModel = orchExecModel,
                     )
                 }
                     .onSuccess { newId ->
+                        cleanLocalUploads()
                         if (pendingNewChoice != null) {
                             convModels[newId] = pendingNewChoice
                             persistConvModels()
@@ -1902,19 +1969,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         refreshList()
                         newChatProject = ""
                         refreshProjects()
-                        _chat.value = ChatState(newId, loading = true, model = model, pending = shown, pendingFiles = files, pendingMentions = shownMs, pendingBase = 0)
+                        _chat.value = ChatState(newId, loading = true, model = model, pending = shown, pendingFiles = prepared, pendingMentions = shownMs, pendingBase = 0)
                         applyEffectiveModel()
                         reloadChat(newId, full = true)
                     }
-                    .onFailure { _toast.tryEmit("新建失败：" + err(it)); _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs
-                        if (text.isNotBlank()) insertDraft(text) } // 打的字放回输入框，不丢
+                    .onFailure {
+                        _toast.tryEmit("新建失败：" + err(it))
+                        if (_chat.value.id == null) {
+                            _chat.value = _chat.value.copy(pending = null, pendingFiles = emptyList(), pendingMentions = emptyList())
+                            _attachments.value = prepared; _mentions.value = ms; _slashChips.value = scs
+                            if (text.isNotBlank()) insertDraft(text) // 打的字放回输入框，不丢
+                        }
+                    }
             } else {
-                runCatching { api.send(id, fullText, model, files, ms, orchModel, orchExecModel) }
-                    .onSuccess { reloadChat(id, full = false) }
+                runCatching { api.send(id, fullText, model, prepared, ms, orchModel, orchExecModel) }
+                    .onSuccess { cleanLocalUploads(); reloadChat(id, full = false) }
                     .onFailure {
                         _toast.tryEmit("发送失败：" + err(it))
-                        if (_chat.value.id == id) { _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs
-                            if (text.isNotBlank()) insertDraft(text) } // 打的字放回输入框，不丢
+                        if (_chat.value.id == id) {
+                            _chat.value = _chat.value.copy(pending = null, pendingFiles = emptyList(), pendingMentions = emptyList())
+                            _attachments.value = prepared; _mentions.value = ms; _slashChips.value = scs
+                            if (text.isNotBlank()) insertDraft(text) // 打的字放回输入框，不丢
+                        }
                     }
             }
         }
@@ -2313,9 +2389,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val files = uris.mapNotNull { u -> runCatching { Attachments.load(ctx, u) }.onFailure { _toast.tryEmit("附件读取失败：" + err(it)) }.getOrNull() }
             if (files.isEmpty()) return@launch
-            runCatching { api.send(cid, "请看附件。", model, files, orchestratorModel = orchModel, orchestratorExecutorModel = orchExecModel) }
-                .onSuccess { _toast.tryEmit("已发送附件") }
-                .onFailure { _toast.tryEmit("发送失败：" + err(it)) }
+            val prepared = files.toMutableList()
+            val uploadErr = runCatching {
+                for (idx in prepared.indices) {
+                    val a = prepared[idx]
+                    val f = a.localFile
+                    if (f != null && a.remotePath.isBlank()) {
+                        prepared[idx] = a.copy(remotePath = api.uploadFile(f, a.name, a.mime))
+                    }
+                }
+            }.exceptionOrNull()
+            fun cleanFiles() {
+                viewModelScope.launch(Dispatchers.IO) {
+                    prepared.forEach { a -> a.localFile?.let { f -> runCatching { f.delete() } } }
+                }
+            }
+            if (uploadErr != null) {
+                cleanFiles()
+                _toast.tryEmit("上传失败：" + err(uploadErr))
+                return@launch
+            }
+            runCatching { api.send(cid, "请看附件。", model, prepared, orchestratorModel = orchModel, orchestratorExecutorModel = orchExecModel) }
+                .onSuccess { cleanFiles(); _toast.tryEmit("已发送附件") }
+                .onFailure { cleanFiles(); _toast.tryEmit("发送失败：" + err(it)) }
         }
     }
 

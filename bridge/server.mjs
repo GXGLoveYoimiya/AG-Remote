@@ -8,7 +8,7 @@ import tls from 'node:tls';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
 import { networkInterfaces, hostname, release, tmpdir } from 'node:os';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, openSync, readSync, closeSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, openSync, readSync, closeSync, renameSync, createWriteStream, unlinkSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1475,7 +1475,33 @@ async function saveAutomation(b) {
 }
 
 // ---------------- 动作 ----------------
-/** 手机传来的附件 [{mime, data(base64), name}] → Antigravity 的 media（会存进 brain/<对话>/.user_uploaded 给 agent 看）。 */
+/** 格式化上传文件大小（与提示文案保持一致，例如 152.3 MB）。 */
+function formatUploadSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+
+/** 将只含本机 path（无 inline data）的大文件附件说明追加到消息正文末尾，避免重复追加。 */
+function appendPathAttachments(text, attachments) {
+  let out = String(text || '');
+  const lines = [];
+  for (const a of attachments || []) {
+    if (!a || a.data || !a.path) continue;
+    const pathStr = String(a.path);
+    const marker = `is saved on this PC at: ${pathStr}`;
+    if (out.includes(marker)) continue;
+    const nameStr = String(a.name || 'file');
+    const sizeStr = formatUploadSize(a.size);
+    lines.push(`[Attachment] ${nameStr} (${sizeStr}) ${marker}`);
+  }
+  if (!lines.length) return out;
+  return out ? `${out}\n\n${lines.join('\n')}` : lines.join('\n');
+}
+
+/** 手机传来的附件 [{mime, data(base64), name}] → Antigravity 的 media（会存进 brain/<对话>/.user_uploaded 给 agent 看）；只带 path 的大文件不放进 media。 */
 function toMedia(attachments) {
   return (attachments || []).filter(a => a && a.data).slice(0, 10).map(a => ({
     mimeType: String(a.mime || 'application/octet-stream'),
@@ -1507,7 +1533,8 @@ async function mentionItems(mentions) {
 }
 
 async function sendMessage(id, text, model, attachments, mentions, delivery, orchestratorModel = '', orchestratorExecutorModel = '') {
-  const body = { cascadeId: id, items: [...await mentionItems(mentions), { text }], clientMessageId: randomUUID() };
+  const finalText = appendPathAttachments(text, attachments);
+  const body = { cascadeId: id, items: [...await mentionItems(mentions), { text: finalText }], clientMessageId: randomUUID() };
   if (delivery === 'now') body.deliveryStrategy = 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION';
   else if (delivery === 'queue') body.deliveryStrategy = 'MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE';
   const media = toMedia(attachments);
@@ -1537,7 +1564,7 @@ async function sendMessage(id, text, model, attachments, mentions, delivery, orc
     for (const [k, v] of queuedExtrasByConv) {
       if (now - v.at > 30 * 60 * 1000) queuedExtrasByConv.delete(k);
     }
-    queuedExtrasByConv.set(`${id}\0${String(text).trim()}`, { attachments, mentions, at: now });
+    queuedExtrasByConv.set(`${id}\0${finalText.trim()}`, { attachments, mentions, at: now });
   }
 }
 function randomUUID() { return globalThis.crypto.randomUUID(); }
@@ -2058,7 +2085,8 @@ async function newConversation(text, model, attachments, preset, projectId, ment
   if (!cid) throw new Error('新建对话失败');
   if (preset) await annotate(cid, { permissionPreset: preset }).catch(e => log('设置权限预设失败', e.message));
   if (projectId) await setConversationProject(cid, projectId).catch(e => log('加入项目失败', e.message));
-  const body = { cascadeId: cid, items: [...await mentionItems(mentions), { text }], clientMessageId: randomUUID() };
+  const finalText = appendPathAttachments(text, attachments);
+  const body = { cascadeId: cid, items: [...await mentionItems(mentions), { text: finalText }], clientMessageId: randomUUID() };
   if (model) {
     const pair = await resolveOrchestratorPair(model, orchestratorModel, orchestratorExecutorModel);
     const pc = { planModel: pair ? pair.planModel : model };
@@ -2944,6 +2972,46 @@ async function dl(){
     if (dev.ip !== normIp(ip)) { dev.ip = normIp(ip); saveConfig(); }
     deviceSeen.set(deviceId(dev), { at: Date.now(), ip: normIp(ip) });
 
+    // 大文件流式上传接口：直接把请求体写进电脑目录，不进 Node 内存
+    if (path === '/api/upload' && req.method === 'POST') {
+      const rawName = String(url.searchParams.get('name') || 'file');
+      const cleanedName = rawName.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
+      const safeName = (cleanedName || 'file').slice(0, 120);
+      const now = new Date();
+      const dayDir = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+      const uploadDir = join(process.env.USERPROFILE || '', '.gemini', 'antigravity', 'agremote_uploads', dayDir);
+      mkdirSync(uploadDir, { recursive: true });
+      const dest = resolve(uploadDir, `${randomUUID().slice(0, 8)}_${safeName}`);
+      const ws = createWriteStream(dest);
+      let wsClosed = false;
+      let settled = false;
+      let size = 0;
+      ws.once('close', () => { wsClosed = true; });
+      const removePartial = () => {
+        const unlink = () => { try { if (existsSync(dest)) unlinkSync(dest); } catch {} };
+        if (wsClosed) unlink();
+        else { ws.once('close', unlink); ws.destroy(); }
+      };
+      const fail = (status, msg) => {
+        if (settled) return;
+        settled = true;
+        removePartial();
+        if (!res.headersSent && !res.writableEnded) send(res, status, { error: msg });
+      };
+      req.on('data', chunk => { size += chunk.length; });
+      req.on('aborted', () => fail(499, '上传已取消'));
+      req.on('error', e => fail(500, e?.message || '接收上传流失败'));
+      req.on('close', () => { if (!req.complete && !settled) fail(499, '连接意外断开'); });
+      ws.on('error', e => fail(500, e?.message || '写入上传文件失败'));
+      ws.on('finish', () => {
+        if (settled) return;
+        settled = true;
+        send(res, 200, { path: dest, size });
+      });
+      req.pipe(ws);
+      return;
+    }
+
     if (path === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.socket?.setNoDelay?.(true);
@@ -3328,12 +3396,13 @@ async function dl(){
         res.writeHead(200, { 'Content-Type': m.mimeType || 'application/octet-stream', 'Content-Length': data.length, 'Cache-Control': 'max-age=86400' });
         return res.end(data);
       }
-      // 2) 文件：Antigravity 对话目录（brain）里的，或者这个对话的消息/工作区/历史记录里引用到的
+      // 2) 文件：Antigravity 对话目录（brain）、上传附件目录（agremote_uploads）里的，或者这个对话的消息/工作区/历史记录里引用到的
       const f = String(url.searchParams.get('path') || '').replace(/\\/g, '/');
       const norm = f.toLowerCase();
       if (!f || norm.includes('..')) return send(res, 403, { error: '不允许读这个文件' });
       const root = join(process.env.USERPROFILE || '', '.gemini', 'antigravity', 'brain').replace(/\\/g, '/').toLowerCase();
-      let ok = norm.startsWith(root + '/') && !norm.includes('/.system_generated/');
+      const uploadsRoot = join(process.env.USERPROFILE || '', '.gemini', 'antigravity', 'agremote_uploads').replace(/\\/g, '/').toLowerCase();
+      let ok = (norm.startsWith(root + '/') && !norm.includes('/.system_generated/')) || norm.startsWith(uploadsRoot + '/');
       if (!ok && cid) {
         const { steps } = await getSteps(cid, 0);
         ok = steps.some(st =>
@@ -3442,8 +3511,8 @@ async function dl(){
     }
     if (path === '/api/conversations' && req.method === 'POST') {
       const b = await readBody(req, 2 * 1024 * 1024 * 1024);
-      if (!String(b.text || '').trim()) return send(res, 400, { error: '内容为空' });
-      return send(res, 200, { id: await newConversation(String(b.text), b.model || '', b.attachments, b.permissionPreset || '', b.projectId || '', b.mentions, b.orchestratorModel, b.orchestratorExecutorModel) });
+      if (!String(b.text || '').trim() && !(Array.isArray(b.attachments) && b.attachments.length)) return send(res, 400, { error: '内容为空' });
+      return send(res, 200, { id: await newConversation(String(b.text || ''), b.model || '', b.attachments, b.permissionPreset || '', b.projectId || '', b.mentions, b.orchestratorModel, b.orchestratorExecutorModel) });
     }
     const m = path.match(/^\/api\/conversations\/([0-9a-f-]{36})(?:\/(\w+))?$/);
     if (m) {
@@ -3476,7 +3545,7 @@ async function dl(){
       if (req.method === 'POST') {
         const b = await readBody(req, (action === 'send' || action === 'sendQueued') ? 2 * 1024 * 1024 * 1024 : 64 << 20);
         if (action === 'send') {
-          if (!String(b.text || '').trim()) return send(res, 400, { error: '内容为空' });
+          if (!String(b.text || '').trim() && !(Array.isArray(b.attachments) && b.attachments.length)) return send(res, 400, { error: '内容为空' });
           let delivery = String(b.delivery || '');
           if (!delivery) {
             try {
@@ -3484,7 +3553,7 @@ async function dl(){
               if (cur && cur.status !== 'idle') delivery = 'queue';
             } catch {}
           }
-          await sendMessage(id, String(b.text), String(b.model || ''), b.attachments, b.mentions, delivery, b.orchestratorModel, b.orchestratorExecutorModel);
+          await sendMessage(id, String(b.text || ''), String(b.model || ''), b.attachments, b.mentions, delivery, b.orchestratorModel, b.orchestratorExecutorModel);
           push({ type: 'changed', ids: [id] });
           return send(res, 200, { ok: true });
         }
@@ -3531,8 +3600,9 @@ async function dl(){
               throw e;
             }
           }
-          if (text.trim() || extra?.attachments?.length) {
-            await sendMessage(id, text, String(b.model || ''), extra?.attachments || [], extra?.mentions || [], 'now', b.orchestratorModel, b.orchestratorExecutorModel);
+          const atts = extra?.attachments || (Array.isArray(b.attachments) ? b.attachments : []);
+          if (text.trim() || atts.length) {
+            await sendMessage(id, text, String(b.model || ''), atts, extra?.mentions || [], 'now', b.orchestratorModel, b.orchestratorExecutorModel);
           }
           push({ type: 'changed', ids: [id] });
           return send(res, 200, { ok: true });
@@ -3952,6 +4022,7 @@ setInterval(() => {
   while (lastUserConfigByConv.size > 300) lastUserConfigByConv.delete(lastUserConfigByConv.keys().next().value);
 }, 10 * 60 * 1000).unref();
 
+server.requestTimeout = 0; // 允许大文件流式上传长时间运行而不被 5 分钟默认超时掐断
 server.listen(PORT, '0.0.0.0', () => {
   log(`AG Remote 已启动，端口 ${PORT}`);
   log(`配对码：${config.pairCode}（也写在 data\\pairing-code.txt）`);
