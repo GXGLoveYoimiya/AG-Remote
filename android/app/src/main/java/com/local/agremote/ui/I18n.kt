@@ -108,7 +108,11 @@ object I18n {
             val trPrefix = t(currentLang, prefix)
             if (trPrefix != prefix) {
                 val punc = if (currentLang.startsWith("zh") || currentLang == "ja") "：" else ": "
-                return "$trPrefix$punc$rest"
+                val hasRestKey = tables[currentLang]?.containsKey(rest) == true ||
+                    (currentLang == "zh-HK" && tables["zh-TW"]?.containsKey(rest) == true) ||
+                    tables["en"]?.containsKey(rest) == true
+                val trRest = if (hasRestKey) t(currentLang, rest) else rest
+                return "$trPrefix$punc$trRest"
             }
         }
         return raw
@@ -656,6 +660,14 @@ object I18n {
         "允许" to "允許",
         "询问" to "詢問",
         "暂无规则" to "暫無規則",
+        "分享到 AG Remote" to "分享到 AG Remote",
+        "1 个文件" to "1 個檔案",
+        "{0} 个文件" to "{0} 個檔案",
+        "1 个文件和一段文字" to "1 個檔案和一段文字",
+        "{0} 个文件和一段文字" to "{0} 個檔案和一段文字",
+        "一段文字" to "一段文字",
+        "发送到当前会话" to "傳送到目前對話",
+        "文件太大，手机内存放不下" to "檔案太大，手機記憶體放不下",
     )
 
     private val zhHK by lazy { buildZhHk() }
@@ -674,6 +686,14 @@ object I18n {
         "Google 翻译" to "Google 翻譯", "插件扩展" to "插件擴充",
         "早上好" to "早晨", "中午好" to "午安", "下午好" to "午安", "晚上好" to "晚安",
         "正在发送…" to "正在發送…", "输入或长按说话" to "輸入或長按講嘢",
+        "分享到 AG Remote" to "分享到 AG Remote",
+        "1 个文件" to "1 個檔案",
+        "{0} 个文件" to "{0} 個檔案",
+        "1 个文件和一段文字" to "1 個檔案同埋一段文字",
+        "{0} 个文件和一段文字" to "{0} 個檔案同埋一段文字",
+        "一段文字" to "一段文字",
+        "发送到当前会话" to "發送到目前對話",
+        "文件太大，手机内存放不下" to "檔案太大，手機記憶體裝唔落",
     )
 
     private val ja by lazy { buildJa() }
@@ -1211,6 +1231,14 @@ object I18n {
         "允许" to "許可",
         "询问" to "確認",
         "暂无规则" to "ルールはありません",
+        "分享到 AG Remote" to "AG Remote に共有",
+        "1 个文件" to "1 件のファイル",
+        "{0} 个文件" to "{0} 件のファイル",
+        "1 个文件和一段文字" to "1 件のファイルとテキスト",
+        "{0} 个文件和一段文字" to "{0} 件のファイルとテキスト",
+        "一段文字" to "テキスト",
+        "发送到当前会话" to "現在の会話に送信",
+        "文件太大，手机内存放不下" to "ファイルが大きすぎてデバイスのメモリに収まりません",
     )
 
     private val en by lazy { buildEn() }
@@ -1748,6 +1776,14 @@ object I18n {
         "允许" to "Allow",
         "询问" to "Ask",
         "暂无规则" to "No rules yet",
+        "分享到 AG Remote" to "Share to AG Remote",
+        "1 个文件" to "1 file",
+        "{0} 个文件" to "{0} files",
+        "1 个文件和一段文字" to "1 file and text",
+        "{0} 个文件和一段文字" to "{0} files and text",
+        "一段文字" to "Text",
+        "发送到当前会话" to "Send to current chat",
+        "文件太大，手机内存放不下" to "File is too large for device memory",
     )
 
     private val ko by lazy { buildKo() }
@@ -2434,6 +2470,14 @@ object I18n {
         "允许" to "허용",
         "询问" to "묻기",
         "暂无规则" to "규칙 없음",
+        "分享到 AG Remote" to "AG Remote로 공유",
+        "1 个文件" to "파일 1개",
+        "{0} 个文件" to "파일 {0}개",
+        "1 个文件和一段文字" to "파일 1개 및 텍스트",
+        "{0} 个文件和一段文字" to "파일 {0}개 및 텍스트",
+        "一段文字" to "텍스트",
+        "发送到当前会话" to "현재 대화로 보내기",
+        "文件太大，手机内存放不下" to "파일이 너무 커서 기기 메모리에 담을 수 없습니다",
     )
 
     private val es by lazy { buildEs() }
@@ -3131,6 +3175,14 @@ object I18n {
         "允许" to "Permitir",
         "询问" to "Preguntar",
         "暂无规则" to "Sin reglas",
+        "分享到 AG Remote" to "Compartir en AG Remote",
+        "1 个文件" to "1 archivo",
+        "{0} 个文件" to "{0} archivos",
+        "1 个文件和一段文字" to "1 archivo y texto",
+        "{0} 个文件和一段文字" to "{0} archivos y texto",
+        "一段文字" to "Texto",
+        "发送到当前会话" to "Enviar al chat actual",
+        "文件太大，手机内存放不下" to "El archivo es demasiado grande para la memoria del dispositivo",
     )
 
     private val fr by lazy { buildFr() }
@@ -3828,6 +3880,14 @@ object I18n {
         "允许" to "Autoriser",
         "询问" to "Demander",
         "暂无规则" to "Aucune règle",
+        "分享到 AG Remote" to "Partager dans AG Remote",
+        "1 个文件" to "1 fichier",
+        "{0} 个文件" to "{0} fichiers",
+        "1 个文件和一段文字" to "1 fichier et du texte",
+        "{0} 个文件和一段文字" to "{0} fichiers et du texte",
+        "一段文字" to "Texte",
+        "发送到当前会话" to "Envoyer dans la discussion actuelle",
+        "文件太大，手机内存放不下" to "Fichier trop volumineux pour la mémoire de l'appareil",
     )
 
     private val de by lazy { buildDe() }
@@ -4525,6 +4585,14 @@ object I18n {
         "允许" to "Erlauben",
         "询问" to "Fragen",
         "暂无规则" to "Keine Regeln",
+        "分享到 AG Remote" to "An AG Remote teilen",
+        "1 个文件" to "1 Datei",
+        "{0} 个文件" to "{0} Dateien",
+        "1 个文件和一段文字" to "1 Datei und Text",
+        "{0} 个文件和一段文字" to "{0} Dateien und Text",
+        "一段文字" to "Text",
+        "发送到当前会话" to "An aktuellen Chat senden",
+        "文件太大，手机内存放不下" to "Datei ist zu groß für den Gerätespeicher",
     )
 
     private val ru by lazy { buildRu() }
@@ -5222,6 +5290,14 @@ object I18n {
         "允许" to "Разрешить",
         "询问" to "Спрашивать",
         "暂无规则" to "Правил пока нет",
+        "分享到 AG Remote" to "Поделиться в AG Remote",
+        "1 个文件" to "1 файл",
+        "{0} 个文件" to "Файлов: {0}",
+        "1 个文件和一段文字" to "1 файл и текст",
+        "{0} 个文件和一段文字" to "Файлов: {0} и текст",
+        "一段文字" to "Текст",
+        "发送到当前会话" to "Отправить в текущий чат",
+        "文件太大，手机内存放不下" to "Файл слишком велик для памяти устройства",
     )
 
     private val pt by lazy { buildPt() }
@@ -5919,6 +5995,14 @@ object I18n {
         "允许" to "Permitir",
         "询问" to "Perguntar",
         "暂无规则" to "Nenhuma regra",
+        "分享到 AG Remote" to "Compartilhar no AG Remote",
+        "1 个文件" to "1 arquivo",
+        "{0} 个文件" to "{0} arquivos",
+        "1 个文件和一段文字" to "1 arquivo e texto",
+        "{0} 个文件和一段文字" to "{0} arquivos e texto",
+        "一段文字" to "Texto",
+        "发送到当前会话" to "Enviar para a conversa atual",
+        "文件太大，手机内存放不下" to "Arquivo grande demais para a memória do dispositivo",
     )
 
     private val tables by lazy { buildTables() }

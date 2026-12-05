@@ -2767,11 +2767,11 @@ function send(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(obj));
 }
-function readBody(req) {
+function readBody(req, maxBytes = 64 << 20) {
   return new Promise((res, rej) => {
     let n = 0; const chunks = [];
-    // 带照片/视频/文件附件，放宽到 64MB
-    req.on('data', d => { n += d.length; if (n > 64 << 20) { rej(new Error('附件太大')); req.destroy(); } else chunks.push(d); });
+    // 默认上限 64MB；带附件的新建对话/发消息接口会放宽到 2GB
+    req.on('data', d => { n += d.length; if (n > maxBytes) { rej(new Error('附件太大')); req.destroy(); } else chunks.push(d); });
     req.on('end', () => { try { res(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch (e) { rej(e); } });
     req.on('error', rej);
   });
@@ -3441,7 +3441,7 @@ async function dl(){
       return send(res, 200, await sendAntigravityInput({ action: 'cursor', text: last }));
     }
     if (path === '/api/conversations' && req.method === 'POST') {
-      const b = await readBody(req);
+      const b = await readBody(req, 2 * 1024 * 1024 * 1024);
       if (!String(b.text || '').trim()) return send(res, 400, { error: '内容为空' });
       return send(res, 200, { id: await newConversation(String(b.text), b.model || '', b.attachments, b.permissionPreset || '', b.projectId || '', b.mentions, b.orchestratorModel, b.orchestratorExecutorModel) });
     }
@@ -3474,7 +3474,7 @@ async function dl(){
         return send(res, 200, { log: text });
       }
       if (req.method === 'POST') {
-        const b = await readBody(req);
+        const b = await readBody(req, (action === 'send' || action === 'sendQueued') ? 2 * 1024 * 1024 * 1024 : 64 << 20);
         if (action === 'send') {
           if (!String(b.text || '').trim()) return send(res, 400, { error: '内容为空' });
           let delivery = String(b.delivery || '');

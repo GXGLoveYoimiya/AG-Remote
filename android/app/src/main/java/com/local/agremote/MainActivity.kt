@@ -88,12 +88,54 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); AppState.foreground = true; vm.start(); WatchService.start(this) }
     override fun onStop() { super.onStop(); AppState.foreground = false; vm.stop() }
 
-    /** 点通知打开对应的对话。 */
+    /** 点通知打开对应的对话，或处理系统分享进来的文件与文字。 */
     private fun handleIntent(i: Intent?) {
-        i?.getStringExtra(WatchService.EXTRA_CONV)?.let { vm.openChatFromNotification(it) }
-        i?.removeExtra(WatchService.EXTRA_CONV)
+        if (i == null) return
+        i.getStringExtra(WatchService.EXTRA_CONV)?.let { vm.openChatFromNotification(it) }
+        i.removeExtra(WatchService.EXTRA_CONV)
+
+        val action = i.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            var uris = when (action) {
+                Intent.ACTION_SEND -> {
+                    val u = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        i.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        i.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                    }
+                    listOfNotNull(u)
+                }
+                Intent.ACTION_SEND_MULTIPLE -> {
+                    val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        i.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                    }
+                    list?.filterNotNull().orEmpty()
+                }
+                else -> emptyList()
+            }
+            if (uris.isEmpty()) {
+                i.clipData?.let { cd ->
+                    uris = (0 until cd.itemCount).mapNotNull { idx -> cd.getItemAt(idx).uri }
+                }
+            }
+            val subject = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString().orEmpty()
+            val body = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+            val text = listOf(subject, body).filter { it.isNotBlank() }.joinToString("\n")
+            if (uris.isNotEmpty() || text.isNotBlank()) {
+                vm.receiveShare(uris, text)
+            }
+            i.removeExtra(Intent.EXTRA_STREAM)
+            i.removeExtra(Intent.EXTRA_TEXT)
+            i.removeExtra(Intent.EXTRA_SUBJECT)
+            i.clipData = null
+            i.action = null
+        }
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent) }
 }
 
 @Composable
@@ -322,5 +364,11 @@ private fun Root(vm: AppViewModel) {
                 }
             },
         )
+    }
+
+    com.local.agremote.ui.ShareDialog(vm) {
+        showPalette = false
+        showOverview = false
+        scope.launch { if (drawer.isOpen) drawer.close() }
     }
 }

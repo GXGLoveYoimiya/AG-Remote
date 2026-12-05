@@ -93,6 +93,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -566,6 +567,128 @@ fun ChatScreen(
             },
         )
     }
+}
+
+/** 收到系统分享的内容时弹窗让用户选择放进新对话还是当前会话。 */
+@Composable
+fun ShareDialog(vm: AppViewModel, onPicked: () -> Unit = {}) {
+    val share by vm.pendingShare.collectAsState()
+    val s = share ?: return
+    val chatState by vm.chat.collectAsState()
+    val list by vm.list.collectAsState()
+    val hasCurConv = chatState.id != null
+    val curConvTitle = remember(chatState.id, chatState.conv, list) {
+        val id = chatState.id ?: return@remember ""
+        val c = chatState.conv ?: list.find { it.id == id }
+        c?.title.orEmpty()
+    }
+    val fileCount = s.names.size
+    val hasText = s.text.isNotBlank()
+    val summary = when {
+        fileCount == 1 && hasText -> tr("1 个文件和一段文字")
+        fileCount > 1 && hasText -> tr("{0} 个文件和一段文字", fileCount)
+        fileCount == 1 -> tr("1 个文件")
+        fileCount > 1 -> tr("{0} 个文件", fileCount)
+        else -> tr("一段文字")
+    }
+
+    AppAlertDialog(
+        onDismissRequest = { vm.dismissPendingShare() },
+        title = { Text(tr("分享到 AG Remote")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(summary, style = MaterialTheme.typography.bodyMedium)
+                if (fileCount in 1..3) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            s.names.forEach { name ->
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (hasText) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            s.text,
+                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (hasCurConv) {
+                    Spacer(Modifier.height(2.dp))
+                    Button(
+                        onClick = { onPicked(); vm.acceptPendingShare(newChat = false) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
+                            Text(
+                                tr("发送到当前会话"),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            if (curConvTitle.isNotBlank()) {
+                                Text(
+                                    curConvTitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LocalContentColor.current.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = { onPicked(); vm.acceptPendingShare(newChat = true) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                            Text(tr("新对话"), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!hasCurConv) {
+                Button(onClick = { onPicked(); vm.acceptPendingShare(newChat = true) }) {
+                    Text(tr("新对话"))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { vm.dismissPendingShare() }) {
+                Text(tr("取消"))
+            }
+        },
+    )
 }
 
 @Composable
@@ -2556,6 +2679,15 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
             // 停止时已经先填了临时结果，这里用最终结果替换并保持光标在新文字末尾
             if (send) sendNow(join(said)) else applyAtCursor(said)
         }
+    }
+    val replaceDraft by vm.replaceDraft.collectAsState()
+    LaunchedEffect(id, replaceDraft) {
+        val (key, full) = replaceDraft ?: return@LaunchedEffect
+        if (key != vm.draftKey(id)) return@LaunchedEffect
+        vm.clearReplaceDraft()
+        setText(full)
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
     }
     val pendingDraft by vm.pendingDraft.collectAsState()
     LaunchedEffect(id, pendingDraft) {

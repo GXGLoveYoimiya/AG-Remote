@@ -45,6 +45,13 @@ data class ChatState(
 
 data class ParentEntry(val id: String, val reopenOverview: Boolean = false)
 
+/** 从其他应用系统分享进来的待处理内容。 */
+data class PendingShare(
+    val uris: List<android.net.Uri>,
+    val names: List<String>,
+    val text: String,
+)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = Prefs(app)
     private val api = Api(prefs).also { Translator.api = it }
@@ -265,6 +272,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val goChat = _goChat.asSharedFlow()
     fun openChatFromNotification(id: String) { openChat(id); _goChat.tryEmit(Unit) }
     fun clearPendingDraft() { _pendingDraft.value = null }
+
+    /** 系统分享入口收到的待确认内容：弹窗让用户决定发到新对话还是当前会话。 */
+    private val _pendingShare = MutableStateFlow<PendingShare?>(null)
+    val pendingShare = _pendingShare.asStateFlow()
+
+    fun receiveShare(uris: List<android.net.Uri>, text: String) {
+        val cleanText = text.trim()
+        if (uris.isEmpty() && cleanText.isEmpty()) return
+        val ctx = getApplication<Application>()
+        val names = uris.map { Attachments.displayName(ctx, it) }
+        _pendingShare.value = PendingShare(uris, names, cleanText)
+    }
+
+    fun dismissPendingShare() { _pendingShare.value = null }
+
+    /** 用户确认分享目标后立刻读取 Uri 并把文字放进输入框（不自动发送）。 */
+    fun acceptPendingShare(newChat: Boolean) {
+        val share = _pendingShare.value ?: return
+        _pendingShare.value = null
+        unfreezeMain()
+        if (newChat) newChat()
+        if (_browserOpen.value) closeBrowser()
+        _goChat.tryEmit(Unit)
+        if (share.uris.isNotEmpty()) addFromUris(share.uris)
+        if (share.text.isNotBlank()) {
+            // 直接写进目标对话的草稿，再让输入框整段换成它：冷启动时输入框会重建一次，
+            // 只靠“往输入框里插一段”会被冲掉；整段替换也不会重复插两遍
+            val target = _chat.value.id
+            val cur = getDraft(target)
+            val merged = if (cur.isBlank()) share.text else cur.trimEnd() + "\n" + share.text
+            updateDraft(target, merged)
+            _replaceDraft.value = draftKey(target) to merged
+        }
+    }
+
+    /** 让输入框整段换成这段文字（key = 草稿键，只对对应的对话生效） */
+    private val _replaceDraft = MutableStateFlow<Pair<String, String>?>(null)
+    val replaceDraft = _replaceDraft.asStateFlow()
+    fun clearReplaceDraft() { _replaceDraft.value = null }
 
     /** 每个对话的输入框草稿：常驻 ViewModel 并同步保存到电脑端，切页面/切对话/重开 App 都不丢失。 */
     private val _drafts = MutableStateFlow<Map<String, String>>(emptyMap())
