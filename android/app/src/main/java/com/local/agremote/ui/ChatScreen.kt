@@ -1577,12 +1577,14 @@ private fun RemoteImage(vm: AppViewModel, a: com.local.agremote.StepAttachment) 
 
 @Composable
 private fun FileCard(name: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(14.dp)) {
+    // 卡片固定宽度：文件名再长也只显示省略号
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.width(200.dp)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Description, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 200.dp))
+                modifier = Modifier.weight(1f))
         }
     }
 }
@@ -3324,13 +3326,14 @@ private fun AttachmentChip(a: com.local.agremote.Attachment, onOpen: () -> Unit,
                 if (a.mime.startsWith("video/")) VideoPlayBadge(size = 26)
             }
         } else {
-            Surface(onClick = onOpen, color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(14.dp)) {
+            // 卡片固定 180×64：文件名再长也只显示省略号，不会把卡片撑大
+            Surface(onClick = onOpen, color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.width(180.dp)) {
                 Row(Modifier.height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Description, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Column {
-                        Text(a.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 140.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(formatFileSize(a.size), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
