@@ -894,7 +894,7 @@ async function askSideQuestion(parentId, b) {
   const pc = { ...(cfg.plannerConfig || {}) };
   // 模型同主对话发消息：Orchestrator 要同时带上执行模型，否则会报 plan & execute needs execution_model
   if (b.model) {
-    const pair = await resolveOrchestratorPair(b.model);
+    const pair = await resolveOrchestratorPair(b.model, b.orchestratorModel, b.orchestratorExecutorModel);
     pc.planModel = pair ? pair.planModel : b.model;
     if (pair?.executionModel) pc.planExecuteConfig = { executionModel: pair.executionModel };
     else delete pc.planExecuteConfig;
@@ -1098,7 +1098,7 @@ function pickRoleDefault(configs, roleBases) {
   return '';
 }
 
-async function resolveOrchestratorPair(model) {
+async function resolveOrchestratorPair(model, reqPlanner = '', reqExecutor = '') {
   if (!model) return null;
   const d = await modelData().catch(() => null);
   const configs = d?.clientModelConfigs || [];
@@ -1112,10 +1112,17 @@ async function resolveOrchestratorPair(model) {
     const c = configs.find(x => x.modelOrAlias?.model === m);
     return c && c.modelId && !isOrchestratorModelId(c.modelId) && bases.includes(c.modelId.replace(EFFORT_SUFFIX, ''));
   };
-  const planner = (us.orchestratorModel && inRole(us.orchestratorModel, roles.orchestrators))
-    ? us.orchestratorModel : pickRoleDefault(configs, roles.orchestrators);
-  const executor = (us.orchestratorExecutorModel && inRole(us.orchestratorExecutorModel, roles.executors))
-    ? us.orchestratorExecutorModel : pickRoleDefault(configs, roles.executors);
+  // 手机端按对话传入的规划/执行模型优先（需通过 inRole 校验），未传或不合法时回退到电脑全局设置
+  const wantPlanner = typeof reqPlanner === 'string' ? reqPlanner.trim() : '';
+  const wantExecutor = typeof reqExecutor === 'string' ? reqExecutor.trim() : '';
+  const planner = (wantPlanner && inRole(wantPlanner, roles.orchestrators))
+    ? wantPlanner
+    : (us.orchestratorModel && inRole(us.orchestratorModel, roles.orchestrators))
+      ? us.orchestratorModel : pickRoleDefault(configs, roles.orchestrators);
+  const executor = (wantExecutor && inRole(wantExecutor, roles.executors))
+    ? wantExecutor
+    : (us.orchestratorExecutorModel && inRole(us.orchestratorExecutorModel, roles.executors))
+      ? us.orchestratorExecutorModel : pickRoleDefault(configs, roles.executors);
   if (!planner || !executor) return null;
   return planner === executor ? { planModel: planner, executionModel: '' } : { planModel: planner, executionModel: executor };
 }
@@ -1499,7 +1506,7 @@ async function mentionItems(mentions) {
   return out;
 }
 
-async function sendMessage(id, text, model, attachments, mentions, delivery) {
+async function sendMessage(id, text, model, attachments, mentions, delivery, orchestratorModel = '', orchestratorExecutorModel = '') {
   const body = { cascadeId: id, items: [...await mentionItems(mentions), { text }], clientMessageId: randomUUID() };
   if (delivery === 'now') body.deliveryStrategy = 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION';
   else if (delivery === 'queue') body.deliveryStrategy = 'MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE';
@@ -1516,7 +1523,7 @@ async function sendMessage(id, text, model, attachments, mentions, delivery) {
       } catch {}
     }
     const cfg = structuredClone(baseCfg || {});
-    const pair = await resolveOrchestratorPair(model);
+    const pair = await resolveOrchestratorPair(model, orchestratorModel, orchestratorExecutorModel);
     const pc = { ...(cfg.plannerConfig || {}), planModel: pair ? pair.planModel : model };
     if (pair?.executionModel) pc.planExecuteConfig = { executionModel: pair.executionModel };
     else delete pc.planExecuteConfig;
@@ -2043,7 +2050,7 @@ async function getBrowserActivity(cid) {
 }
 
 /** 新建对话：StartCascade 建空对话，再发第一条消息（这样才能带附件、指定模型）。 */
-async function newConversation(text, model, attachments, preset, projectId, mentions) {
+async function newConversation(text, model, attachments, preset, projectId, mentions, orchestratorModel = '', orchestratorExecutorModel = '') {
   const start = { source: 'CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT', trajectoryType: 'CORTEX_TRAJECTORY_TYPE_CASCADE' };
   if (projectId) start.projectEnvConfig = { projectId, defaultProjectEnvironment: {} };
   const r = await rpc('StartCascade', start);
@@ -2053,7 +2060,7 @@ async function newConversation(text, model, attachments, preset, projectId, ment
   if (projectId) await setConversationProject(cid, projectId).catch(e => log('加入项目失败', e.message));
   const body = { cascadeId: cid, items: [...await mentionItems(mentions), { text }], clientMessageId: randomUUID() };
   if (model) {
-    const pair = await resolveOrchestratorPair(model);
+    const pair = await resolveOrchestratorPair(model, orchestratorModel, orchestratorExecutorModel);
     const pc = { planModel: pair ? pair.planModel : model };
     if (pair?.executionModel) pc.planExecuteConfig = { executionModel: pair.executionModel };
     body.cascadeConfig = { plannerConfig: pc };
@@ -3436,7 +3443,7 @@ async function dl(){
     if (path === '/api/conversations' && req.method === 'POST') {
       const b = await readBody(req);
       if (!String(b.text || '').trim()) return send(res, 400, { error: '内容为空' });
-      return send(res, 200, { id: await newConversation(String(b.text), b.model || '', b.attachments, b.permissionPreset || '', b.projectId || '', b.mentions) });
+      return send(res, 200, { id: await newConversation(String(b.text), b.model || '', b.attachments, b.permissionPreset || '', b.projectId || '', b.mentions, b.orchestratorModel, b.orchestratorExecutorModel) });
     }
     const m = path.match(/^\/api\/conversations\/([0-9a-f-]{36})(?:\/(\w+))?$/);
     if (m) {
@@ -3477,7 +3484,7 @@ async function dl(){
               if (cur && cur.status !== 'idle') delivery = 'queue';
             } catch {}
           }
-          await sendMessage(id, String(b.text), String(b.model || ''), b.attachments, b.mentions, delivery);
+          await sendMessage(id, String(b.text), String(b.model || ''), b.attachments, b.mentions, delivery, b.orchestratorModel, b.orchestratorExecutorModel);
           push({ type: 'changed', ids: [id] });
           return send(res, 200, { ok: true });
         }
@@ -3525,7 +3532,7 @@ async function dl(){
             }
           }
           if (text.trim() || extra?.attachments?.length) {
-            await sendMessage(id, text, String(b.model || ''), extra?.attachments || [], extra?.mentions || [], 'now');
+            await sendMessage(id, text, String(b.model || ''), extra?.attachments || [], extra?.mentions || [], 'now', b.orchestratorModel, b.orchestratorExecutorModel);
           }
           push({ type: 'changed', ids: [id] });
           return send(res, 200, { ok: true });

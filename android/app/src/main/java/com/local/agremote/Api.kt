@@ -374,6 +374,10 @@ class Prefs(ctx: Context) {
     var model: String
         get() = sp.getString("model", "") ?: ""
         set(v) = sp.edit().putString("model", v).apply()
+    /** 每个对话在手机上单独选过的模型（JSON：cid -> model / orchestratorModel / orchestratorExecutorModel）。 */
+    var convModelsJson: String
+        get() = sp.getString("conv_models_json", "{}") ?: "{}"
+        set(v) = sp.edit().putString("conv_models_json", v).apply()
     /** 后台消息推送开关（默认开）。 */
     var notify: Boolean
         get() = sp.getBoolean("notify", true)
@@ -590,8 +594,20 @@ class Api(private val prefs: Prefs) {
     }
 
     /** 侧问：sideId 为空时新开一个，有值时在这个侧问里接着问；返回侧问 ID */
-    suspend fun askSide(parentId: String, text: String, model: String, sideId: String? = null): String =
-        post("/api/conversations/$parentId/side", JSONObject().put("text", text).put("model", model).put("sideId", sideId ?: "")).optString("sideId")
+    suspend fun askSide(
+        parentId: String,
+        text: String,
+        model: String,
+        sideId: String? = null,
+        orchestratorModel: String = "",
+        orchestratorExecutorModel: String = "",
+    ): String =
+        post(
+            "/api/conversations/$parentId/side",
+            JSONObject().put("text", text).put("model", model).put("sideId", sideId ?: "")
+                .put("orchestratorModel", orchestratorModel)
+                .put("orchestratorExecutorModel", orchestratorExecutorModel),
+        ).optString("sideId")
 
     /** 主对话下的侧问（新的在前）：ID、标题、是否还在回答 */
     suspend fun sideQuestions(parentId: String): List<SideQuestion> {
@@ -629,8 +645,10 @@ class Api(private val prefs: Prefs) {
     }
 
     suspend fun send(id: String, text: String, model: String, attachments: List<Attachment> = emptyList(),
-                     mentions: List<Connector> = emptyList()) {
+                     mentions: List<Connector> = emptyList(),
+                     orchestratorModel: String = "", orchestratorExecutorModel: String = "") {
         postSend("/api/conversations/$id/send", JSONObject().put("text", text).put("model", model)
+            .put("orchestratorModel", orchestratorModel).put("orchestratorExecutorModel", orchestratorExecutorModel)
             .put("attachments", attachmentsJson(attachments)).put("mentions", mentionsJson(mentions)))
     }
     private fun mentionsJson(l: List<Connector>) = JSONArray().also { a ->
@@ -764,8 +782,10 @@ class Api(private val prefs: Prefs) {
         if (name.isNotBlank()) b.put("name", name)
         return post("/api/groups", b).optString("id")
     }
-    suspend fun sendQueued(id: String, messageId: String, text: String, model: String = "") {
-        post("/api/conversations/$id/sendQueued", JSONObject().put("messageId", messageId).put("text", text).put("model", model))
+    suspend fun sendQueued(id: String, messageId: String, text: String, model: String = "",
+                           orchestratorModel: String = "", orchestratorExecutorModel: String = "") {
+        post("/api/conversations/$id/sendQueued", JSONObject().put("messageId", messageId).put("text", text).put("model", model)
+            .put("orchestratorModel", orchestratorModel).put("orchestratorExecutorModel", orchestratorExecutorModel))
     }
     suspend fun deleteQueued(id: String, messageId: String) {
         post("/api/conversations/$id/deleteQueued", JSONObject().put("messageId", messageId))
@@ -912,8 +932,10 @@ class Api(private val prefs: Prefs) {
         return id to PcCursor(id, o.optInt("xHot"), o.optInt("yHot"), o.optInt("w", bmp.width), o.optInt("h", bmp.height), bmp)
     }
     suspend fun newConversation(text: String, model: String, attachments: List<Attachment> = emptyList(), preset: String = "",
-                                projectId: String = "", mentions: List<Connector> = emptyList()): String =
+                                projectId: String = "", mentions: List<Connector> = emptyList(),
+                                orchestratorModel: String = "", orchestratorExecutorModel: String = ""): String =
         postSend("/api/conversations", JSONObject().put("text", text).put("model", model)
+            .put("orchestratorModel", orchestratorModel).put("orchestratorExecutorModel", orchestratorExecutorModel)
             .put("attachments", attachmentsJson(attachments)).put("permissionPreset", preset).put("projectId", projectId)
             .put("mentions", mentionsJson(mentions))).getString("id")
 

@@ -95,7 +95,90 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前聊天里选中的模型（枚举名）。 */
     private val _selected = MutableStateFlow(prefs.model.ifBlank { defaultModel })
     val selected = _selected.asStateFlow()
-    private var userPicked = false
+
+    /** 每个对话在手机上单独选过的模型（model、orchestratorModel、orchestratorExecutorModel）。 */
+    private data class ConvModelChoice(
+        val model: String = "",
+        val orchestratorModel: String = "",
+        val orchestratorExecutorModel: String = "",
+    )
+    private val convModels = loadConvModels()
+    /** 新对话页（还没有对话 ID）里手机上临时改过的模型选择；发出第一条消息建好对话后转存到新 ID 名下。 */
+    private var newChatChoice: ConvModelChoice? = null
+
+    private fun loadConvModels(): MutableMap<String, ConvModelChoice> = runCatching {
+        val o = JSONObject(prefs.convModelsJson)
+        val out = mutableMapOf<String, ConvModelChoice>()
+        val it = o.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            val v = o.optJSONObject(k) ?: continue
+            val c = ConvModelChoice(
+                model = v.optString("model"),
+                orchestratorModel = v.optString("orchestratorModel"),
+                orchestratorExecutorModel = v.optString("orchestratorExecutorModel"),
+            )
+            if (c.model.isNotBlank() || c.orchestratorModel.isNotBlank() || c.orchestratorExecutorModel.isNotBlank()) {
+                out[k] = c
+            }
+        }
+        out
+    }.getOrDefault(mutableMapOf())
+
+    private fun persistConvModels() {
+        val root = JSONObject()
+        convModels.forEach { (cid, c) ->
+            root.put(
+                cid,
+                JSONObject()
+                    .put("model", c.model)
+                    .put("orchestratorModel", c.orchestratorModel)
+                    .put("orchestratorExecutorModel", c.orchestratorExecutorModel),
+            )
+        }
+        prefs.convModelsJson = root.toString()
+    }
+
+    private fun currentConvChoice(): ConvModelChoice? {
+        val cid = _chat.value.id
+        return if (cid != null) convModels[cid] else newChatChoice
+    }
+
+    private fun isKnownModel(m: String): Boolean =
+        m.isNotBlank() && (_models.value.isEmpty() || _models.value.any { it.model == m })
+
+    /**
+     * 计算并刷新当前界面生效的模型三项（主模型 + Orchestrator 规划/执行模型）：
+     * 当前对话在手机上单独选过则优先用它，否则跟随电脑当前模型；仅在电脑模型尚未同步到时兜底用历史记录或缓存。
+     */
+    private fun applyEffectiveModel(chatModelHint: String = _chat.value.model) {
+        val choice = currentConvChoice()
+        val pickedModel = choice?.model?.takeIf { isKnownModel(it) }
+        val resolvedModel = pickedModel
+            ?: pcModel.takeIf { isKnownModel(it) }
+            ?: (if (choice == null && pcModel.isBlank()) chatModelHint.takeIf { isKnownModel(it) } else null)
+            ?: prefs.model.takeIf { isKnownModel(it) }
+            ?: defaultModel.takeIf { it.isNotBlank() }
+            ?: _selected.value
+        if (resolvedModel.isNotBlank()) _selected.value = resolvedModel
+
+        _orchestratorModel.value = choice?.orchestratorModel?.takeIf { it.isNotBlank() }
+            ?: pcOrchestratorModel
+        _orchestratorExecutorModel.value = choice?.orchestratorExecutorModel?.takeIf { it.isNotBlank() }
+            ?: pcOrchestratorExecutorModel
+    }
+
+    /** 保存当前对话（或新对话草稿态）的模型选择，只作用于本地当前对话，不写回电脑。 */
+    private fun saveCurrentChoice(transform: (ConvModelChoice) -> ConvModelChoice) {
+        val cid = _chat.value.id
+        if (cid == null) {
+            newChatChoice = transform(newChatChoice ?: ConvModelChoice())
+        } else {
+            convModels[cid] = transform(convModels[cid] ?: ConvModelChoice())
+            persistConvModels()
+        }
+        applyEffectiveModel()
+    }
 
     private val _account = MutableStateFlow<Account?>(null)
     val account = _account.asStateFlow()
@@ -166,7 +249,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { api.deleteSide(parentId, sideId) }.onSuccess { _toast.tryEmit("已删除侧问") }.onFailure { _toast.tryEmit("删除失败：" + err(it)) }.isSuccess
     suspend fun sideQuestions(parentId: String): List<SideQuestion> = runCatching { api.sideQuestions(parentId) }.getOrDefault(emptyList())
     suspend fun askSide(parentId: String, text: String, sideId: String?): String? =
-        runCatching { api.askSide(parentId, text, _selected.value, sideId) }.onFailure { _toast.tryEmit("侧问发送失败：" + err(it)) }.getOrNull()
+        runCatching {
+            api.askSide(parentId, text, _selected.value, sideId, _orchestratorModel.value, _orchestratorExecutorModel.value)
+        }.onFailure { _toast.tryEmit("侧问发送失败：" + err(it)) }.getOrNull()
     /** 侧问里的对话（只取你问的和它答的） */
     suspend fun sideSteps(sideId: String, totalSteps: Int = 0): Pair<List<Step>, Boolean>? = runCatching {
         // 侧问带着主对话的全部历史：只读最后一段（长对话整段读会很慢，界面就一直空着）
@@ -798,8 +883,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         setPinnedOrder(l)
     }
     fun setConvFilterUnread(on: Boolean) { prefs.convFilterUnread = on; _convFilterUnread.value = on }
-    /** 电脑上当前选的模型（新对话默认用它）。 */
+    /** 电脑上当前选的模型（未单独选过的对话和新对话默认跟随它）。 */
     private var pcModel = ""
+    private var pcOrchestratorModel = ""
+    private var pcOrchestratorExecutorModel = ""
 
     fun setPreset(p: String) {
         val old = _preset.value
@@ -855,18 +942,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 电脑那边的选择变了：权限、沙盒、分组和模型都默认实时跟随电脑（新对话和已有对话都同步）。 */
+    /** 电脑那边的选择变了：权限、沙盒、分组实时跟随电脑；模型只更新未在手机上单独选过的对话和新对话。 */
     private fun applySync(st: SyncState) {
         if (st.preset.isNotBlank()) _preset.value = st.preset
         if (st.model.isNotBlank()) {
             pcModel = st.model
-            if (_selected.value != st.model) {
-                _selected.value = st.model
-                prefs.model = st.model
-            }
+            prefs.model = st.model
         }
-        _orchestratorModel.value = st.orchestratorModel
-        _orchestratorExecutorModel.value = st.orchestratorExecutorModel
+        pcOrchestratorModel = st.orchestratorModel
+        pcOrchestratorExecutorModel = st.orchestratorExecutorModel
+        applyEffectiveModel()
         _sandboxAvailable.value = st.sandboxAvailable
         _sandboxMode.value = st.enableTerminalSandbox
         _autoExecPolicy.value = st.autoExecutionPolicy
@@ -1069,7 +1154,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _pcBrowserTabs.value = BrowserTabsData()
             // 这些也都是上一台电脑的：头像、权限、Orchestrator 设置、新对话要进的项目、电脑上的模型、插件/自动化/扩展/连接器
             _avatar.value = null; _preset.value = ""; _orchestratorModel.value = ""; _orchestratorExecutorModel.value = ""
-            newChatProject = ""; pcModel = ""
+            newChatProject = ""; pcModel = ""; pcOrchestratorModel = ""; pcOrchestratorExecutorModel = ""; newChatChoice = null
+            applyEffectiveModel()
             _automations.value = null; _plugins.value = null; _market.value = null; marketAll = null; _marketAll.value = null
             _customizations.value = null; _connectors.value = null
             start()
@@ -1329,13 +1415,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 defaultModel = def
                 _models.value = list
                 _orchestratorRoles.value = roles
-                val preferred = pcModel.takeIf { m -> m.isNotBlank() && list.any { it.model == m } }
-                if (preferred != null) {
-                    _selected.value = preferred
-                    prefs.model = preferred
-                } else if (_selected.value.isBlank() || list.none { it.model == _selected.value }) {
-                    _selected.value = prefs.model.takeIf { m -> list.any { it.model == m } } ?: def
-                }
+                applyEffectiveModel()
             }
         }
     }
@@ -1346,59 +1426,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun orchestratorEntryModel(): String? = _models.value.firstOrNull { isOrchestratorModel(it) }?.model
 
     fun pickModel(model: String) {
-        val old = _selected.value
-        _selected.value = model
-        userPicked = true
-        prefs.model = model
-        pcModel = model
-        viewModelScope.launch {
-            runCatching { api.setSync(model = model) }
-                .onFailure {
-                    _toast.tryEmit("同步模型到电脑失败：" + err(it))
-                    if (_selected.value == model && old.isNotBlank()) { _selected.value = old; prefs.model = old; pcModel = old }
-                }
-        } // 电脑上的选择也跟着变
+        saveCurrentChoice { it.copy(model = model) }
     }
 
     fun pickOrchestratorModel(model: String) {
-        val oldOrch = _orchestratorModel.value
         val oldSel = _selected.value
         val cur = _models.value.find { it.model == oldSel }
         val switchTo = if (!isOrchestratorModel(cur)) orchestratorEntryModel() else null
-        _orchestratorModel.value = model
-        if (switchTo != null) {
-            _selected.value = switchTo; userPicked = true; prefs.model = switchTo; pcModel = switchTo
-        }
-        viewModelScope.launch {
-            runCatching { api.setSync(model = switchTo, orchestratorModel = model) }
-                .onFailure {
-                    _toast.tryEmit("同步模型到电脑失败：" + err(it))
-                    if (_orchestratorModel.value == model) _orchestratorModel.value = oldOrch
-                    if (switchTo != null && _selected.value == switchTo && oldSel.isNotBlank()) {
-                        _selected.value = oldSel; prefs.model = oldSel; pcModel = oldSel
-                    }
-                }
+        saveCurrentChoice { curChoice ->
+            val nextModel = switchTo ?: curChoice.model.takeIf { it.isNotBlank() } ?: oldSel
+            curChoice.copy(model = nextModel, orchestratorModel = model)
         }
     }
 
     fun pickOrchestratorExecutorModel(model: String) {
-        val oldExec = _orchestratorExecutorModel.value
         val oldSel = _selected.value
         val cur = _models.value.find { it.model == oldSel }
         val switchTo = if (!isOrchestratorModel(cur)) orchestratorEntryModel() else null
-        _orchestratorExecutorModel.value = model
-        if (switchTo != null) {
-            _selected.value = switchTo; userPicked = true; prefs.model = switchTo; pcModel = switchTo
-        }
-        viewModelScope.launch {
-            runCatching { api.setSync(model = switchTo, orchestratorExecutorModel = model) }
-                .onFailure {
-                    _toast.tryEmit("同步模型到电脑失败：" + err(it))
-                    if (_orchestratorExecutorModel.value == model) _orchestratorExecutorModel.value = oldExec
-                    if (switchTo != null && _selected.value == switchTo && oldSel.isNotBlank()) {
-                        _selected.value = oldSel; prefs.model = oldSel; pcModel = oldSel
-                    }
-                }
+        saveCurrentChoice { curChoice ->
+            val nextModel = switchTo ?: curChoice.model.takeIf { it.isNotBlank() } ?: oldSel
+            curChoice.copy(model = nextModel, orchestratorExecutorModel = model)
         }
     }
 
@@ -1478,9 +1525,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         newChatProject = ""
         _newChatProjectName.value = ""
         _chat.value = ChatState(id = null)
-        userPicked = false
-        _selected.value = pcModel.takeIf { m -> m.isNotBlank() && (_models.value.isEmpty() || _models.value.any { it.model == m }) }
-            ?: prefs.model.takeIf { m -> _models.value.any { it.model == m } } ?: defaultModel
+        newChatChoice = null
+        applyEffectiveModel()
     }
 
     private fun persistChatCache(id: String, conv: Conversation?, steps: List<Step>, loadedFrom: Int, model: String) {
@@ -1531,7 +1577,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (_list.value.find { it.id == id }?.unread == true) markViewed(id, force = true)
             return
         }
-        userPicked = false
         chatJob?.cancel()
         chatJobId = id
         chatPending = false; chatPendingFull = false
@@ -1552,6 +1597,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 hasMoreHistory = actualFrom > 0,
                 model = memHit.model,
             )
+            applyEffectiveModel(memHit.model)
             val unchanged = knownConv != null && knownConv.status == "idle" &&
                 knownConv.updated.isNotBlank() && knownConv.updated == memHit.updated &&
                 knownConv.steps == memHit.totalSteps
@@ -1566,6 +1612,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _chat.value = ChatState(id, conv = knownConv?.copy(unread = false), loading = true)
+        applyEffectiveModel()
         chatJob = viewModelScope.launch {
             val diskHit = chatCache.load(id, api)
             if (_chat.value.id != id) return@launch
@@ -1578,6 +1625,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     hasMoreHistory = actualFrom > 0,
                     model = diskHit.model,
                 )
+                applyEffectiveModel(diskHit.model)
                 val latestConv = _list.value.find { it.id == id } ?: knownConv
                 val unchanged = latestConv != null && latestConv.status == "idle" &&
                     latestConv.updated.isNotBlank() && latestConv.updated == diskHit.updated &&
@@ -1638,7 +1686,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         loading = false, hasMoreHistory = actualFrom > 0, error = null, model = model,
                     )
                     persistChatCache(id, finalConv, d.steps, actualFrom, model)
-                    if (!userPicked && pcModel.isBlank() && model.isNotBlank()) _selected.value = model
+                    applyEffectiveModel(model)
                 }
                 .onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1734,7 +1782,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 )
                                 if (next2 != cur2) _chat.value = next2
                                 persistChatCache(id, finalConv2, fresh.steps, actualFrom, model2)
-                                if (!userPicked && pcModel.isBlank() && model2.isNotBlank()) _selected.value = model2
+                                applyEffectiveModel(model2)
                             }
                             return@onSuccess
                         }
@@ -1758,8 +1806,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             loading = false, hasMoreHistory = if (isFull) false else chatLoadedFrom > 0, error = null, model = model, pending = pending)
                         if (nextState != now) _chat.value = nextState
                         persistChatCache(id, finalConv, steps, chatLoadedFrom, model)
-                        // 模型默认始终跟随电脑端同步；仅在还没拿到电脑端模型时才兜底用本对话历史模型
-                        if (!userPicked && pcModel.isBlank() && model.isNotBlank()) _selected.value = model
+                        // 模型默认始终跟随电脑端同步；手机上单独选过的保持不变，仅在还没拿到电脑端模型时兜底用本对话历史模型
+                        applyEffectiveModel(model)
                     }
                     .onFailure { e ->
                         if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1774,6 +1822,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val cur = _chat.value
         val id = cur.id
         val model = _selected.value
+        val orchModel = _orchestratorModel.value
+        val orchExecModel = _orchestratorExecutorModel.value
+        val pendingNewChoice = if (id == null) newChatChoice else null
         val files = _attachments.value
         _attachments.value = emptyList()
         val ms = _mentions.value
@@ -1790,19 +1841,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (id == null) {
                 val proj = newChatProject
-                runCatching { api.newConversation(fullText, model, files, projectId = proj, mentions = ms) }
+                runCatching {
+                    api.newConversation(
+                        fullText, model, files, projectId = proj, mentions = ms,
+                        orchestratorModel = orchModel, orchestratorExecutorModel = orchExecModel,
+                    )
+                }
                     .onSuccess { newId ->
+                        if (pendingNewChoice != null) {
+                            convModels[newId] = pendingNewChoice
+                            persistConvModels()
+                        }
+                        if (newChatChoice == pendingNewChoice) newChatChoice = null
                         refreshList()
                         newChatProject = ""
                         refreshProjects()
                         _chat.value = ChatState(newId, loading = true, model = model, pending = shown, pendingFiles = files, pendingMentions = shownMs, pendingBase = 0)
-                        userPicked = true
+                        applyEffectiveModel()
                         reloadChat(newId, full = true)
                     }
                     .onFailure { _toast.tryEmit("新建失败：" + err(it)); _chat.value = _chat.value.copy(pending = null); _attachments.value = files; _mentions.value = ms; _slashChips.value = scs
                         if (text.isNotBlank()) insertDraft(text) } // 打的字放回输入框，不丢
             } else {
-                runCatching { api.send(id, fullText, model, files, ms) }
+                runCatching { api.send(id, fullText, model, files, ms, orchModel, orchExecModel) }
                     .onSuccess { reloadChat(id, full = false) }
                     .onFailure {
                         _toast.tryEmit("发送失败：" + err(it))
@@ -1918,6 +1979,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendQueuedNow(m: QueuedMsg) {
         val id = _chat.value.id ?: return
         if (m.id in _sendingQueuedIds.value) return
+        val model = _selected.value
+        val orchModel = _orchestratorModel.value
+        val orchExecModel = _orchestratorExecutorModel.value
         _sendingQueuedIds.value = _sendingQueuedIds.value + m.id
         // 立刻乐观切换为「发送中…」，避免请求期间和返回后按钮反复显隐闪烁
         _chat.value = _chat.value.copy(
@@ -1925,7 +1989,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             try {
-                val res = runCatching { kotlinx.coroutines.withTimeout(10_000L) { api.sendQueued(id, m.id, m.text, _selected.value) } }
+                val res = runCatching {
+                    kotlinx.coroutines.withTimeout(10_000L) {
+                        api.sendQueued(id, m.id, m.text, model, orchModel, orchExecModel)
+                    }
+                }
                 res.onSuccess {
                     reloadChat(id, full = false)
                 }.onFailure {
@@ -2084,7 +2152,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(id: String) {
         viewModelScope.launch {
             runCatching { api.delete(id) }
-                .onSuccess { chatCache.remove(id); _toast.tryEmit("已删除"); if (_chat.value.id == id) newChat(); refreshList() }
+                .onSuccess {
+                    chatCache.remove(id)
+                    if (convModels.remove(id) != null) persistConvModels()
+                    _toast.tryEmit("已删除"); if (_chat.value.id == id) newChat(); refreshList()
+                }
                 .onFailure { _toast.tryEmit("删除失败：" + err(it)) }
         }
     }
@@ -2178,7 +2250,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         call.start(_chat.value.id, _selected.value, s.name, s.speed, s.volume)
     }
 
-    /** 通话中换模型：和平时一样同步到电脑，同时告诉正在进行的通话。 */
+    /** 通话中换模型：只记在当前对话本地，同时告诉正在进行的通话。 */
     fun pickVoiceModel(model: String) {
         pickModel(model)
         _voiceCfg.value.models[model]?.let { _voiceCall.value?.setModel(it) }
@@ -2189,10 +2261,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val call = _voiceCall.value ?: return
         val cid = call.convId.value ?: run { _toast.tryEmit("对话还没建好，稍等一下再加附件"); return }
         val ctx = getApplication<Application>()
+        val model = _selected.value
+        val orchModel = _orchestratorModel.value
+        val orchExecModel = _orchestratorExecutorModel.value
         viewModelScope.launch {
             val files = uris.mapNotNull { u -> runCatching { Attachments.load(ctx, u) }.onFailure { _toast.tryEmit("附件读取失败：" + err(it)) }.getOrNull() }
             if (files.isEmpty()) return@launch
-            runCatching { api.send(cid, "请看附件。", _selected.value, files) }
+            runCatching { api.send(cid, "请看附件。", model, files, orchestratorModel = orchModel, orchestratorExecutorModel = orchExecModel) }
                 .onSuccess { _toast.tryEmit("已发送附件") }
                 .onFailure { _toast.tryEmit("发送失败：" + err(it)) }
         }
@@ -2209,6 +2284,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val cid = call.convId.value ?: if (_chat.value.id == null) voiceLastConv() else null
             // 挂断就停：通话里交给主代理的活一并停掉（通话前它本来就在跑的不动）
             if (cid != null && !voiceStartedBusy) runCatching { api.cancel(cid) }
+            if (cid != null && _chat.value.id == null && newChatChoice != null) {
+                convModels[cid] = newChatChoice!!
+                persistConvModels()
+                newChatChoice = null
+            }
             if (cid != null && cid != _chat.value.id) openChat(cid) else cid?.let { reloadChat(it, full = false) }
         }
     }
