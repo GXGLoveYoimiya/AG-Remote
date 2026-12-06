@@ -85,7 +85,7 @@ import org.commonmark.node.Link
 import org.commonmark.node.Node
 import kotlin.math.ceil
 
-private sealed interface MdSeg {
+internal sealed interface MdSeg {
     data class Prose(val text: String) : MdSeg
     data class Code(val lang: String, val code: String) : MdSeg
     /** 表格：aligns 每列 'l' / 'c' / 'r' */
@@ -116,7 +116,7 @@ private fun tableCells(line: String): List<String> {
 private val tableDelim = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
 
 /** 把正文里的 GFM 表格拆出来（表格前后的正文照旧交给 Markwon） */
-private fun splitTables(text: String): List<MdSeg> {
+internal fun splitTables(text: String): List<MdSeg> {
     if (!text.contains('|')) return listOf(MdSeg.Prose(text))
     val lines = text.split('\n')
     val out = ArrayList<MdSeg>(); val buf = ArrayList<String>()
@@ -125,14 +125,19 @@ private fun splitTables(text: String): List<MdSeg> {
     while (i < lines.size) {
         val head = lines[i]
         if (i + 1 < lines.size && head.contains('|') && tableDelim.matches(lines[i + 1])) {
-            val h = tableCells(head); val d = tableCells(lines[i + 1])
-            if (h.size == d.size && h.isNotEmpty()) {
-                val aligns = d.map { val x = it.trim(); when { x.startsWith(":") && x.endsWith(":") -> 'c'; x.endsWith(":") -> 'r'; else -> 'l' } }
-                val rows = ArrayList<List<String>>()
+            val h0 = tableCells(head); val d = tableCells(lines[i + 1])
+            if (h0.isNotEmpty()) {
+                val raw = ArrayList<List<String>>()
                 var j = i + 2
-                while (j < lines.size && lines[j].isNotBlank() && lines[j].contains('|')) {
-                    val r = tableCells(lines[j]); rows += List(h.size) { r.getOrElse(it) { "" } }; j++
-                }
+                while (j < lines.size && lines[j].isNotBlank() && lines[j].contains('|')) { raw += tableCells(lines[j]); j++ }
+                // 模型常写错列数（比如表头漏了“序号”那一列）：列数按最多的那行算，缺的表头补空格。
+                // 每行第一格都是题号之类的短编号时，漏的多半是最前面那列，空表头补在最前面
+                val n = maxOf(h0.size, d.size, raw.maxOfOrNull { it.size } ?: 0)
+                val numbered = raw.isNotEmpty() && raw.all { r -> r.size == n && Regex("^[#\\d.\\-—–]{0,4}$").matches(r[0].trim()) }
+                val h = if (h0.size < n && numbered) List(n - h0.size) { "" } + h0 else List(n) { h0.getOrElse(it) { "" } }
+                val dd = if (d.size < n && numbered) List(n - d.size) { "---" } + d else List(n) { d.getOrElse(it) { "---" } }
+                val aligns = dd.map { val x = it.trim(); when { x.startsWith(":") && x.endsWith(":") -> 'c'; x.endsWith(":") -> 'r'; else -> 'l' } }
+                val rows = raw.map { r -> List(n) { r.getOrElse(it) { "" } } }
                 flush(); out += MdSeg.Table(h, aligns, rows); i = j; continue
             }
         }
@@ -231,25 +236,29 @@ private fun cellText(src: String, onLink: ((String) -> Unit)?): androidx.compose
     return remember(src, linkColor, codeBg) {
         androidx.compose.ui.text.buildAnnotatedString {
             fun plain(t: String) = append(t.replace("\\*", "*").replace("\\_", "_"))
-            var pos = 0
-            for (m in re.findAll(src)) {
-                plain(src.substring(pos, m.range.first)); pos = m.range.last + 1
-                val g = m.groupValues
-                when {
-                    g[1].isNotEmpty() || g[2].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { plain(g[1].ifEmpty { g[2] }) }
-                    g[3].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { plain(g[3]) }
-                    g[4].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeBg)) { append(g[4]) }
-                    g[5].isNotEmpty() -> {
-                        val url = g[6]
-                        withLink(androidx.compose.ui.text.LinkAnnotation.Clickable(url, androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = linkColor))) {
-                            if (onLink != null) onLink(url) else openWebLink(ctx, url)
-                        }) { plain(g[5]) }
+            // 粗体、删除线、链接、斜体里面还可能套着代码等格式（如 **季節（`きせつ`）**）：里面的文字再解析一遍
+            fun inline(text: String) {
+                var pos = 0
+                for (m in re.findAll(text)) {
+                    plain(text.substring(pos, m.range.first)); pos = m.range.last + 1
+                    val g = m.groupValues
+                    when {
+                        g[1].isNotEmpty() || g[2].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { inline(g[1].ifEmpty { g[2] }) }
+                        g[3].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { inline(g[3]) }
+                        g[4].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeBg)) { append(g[4]) }
+                        g[5].isNotEmpty() -> {
+                            val url = g[6]
+                            withLink(androidx.compose.ui.text.LinkAnnotation.Clickable(url, androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = linkColor))) {
+                                if (onLink != null) onLink(url) else openWebLink(ctx, url)
+                            }) { inline(g[5]) }
+                        }
+                        g[7].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { inline(g[7]) }
+                        else -> append('\n')
                     }
-                    g[7].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { plain(g[7]) }
-                    else -> append('\n')
                 }
+                plain(text.substring(pos))
             }
-            plain(src.substring(pos))
+            inline(src)
         }
     }
 }
