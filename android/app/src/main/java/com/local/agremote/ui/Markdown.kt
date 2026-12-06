@@ -245,7 +245,11 @@ private fun cellText(src: String, onLink: ((String) -> Unit)?): androidx.compose
                     when {
                         g[1].isNotEmpty() || g[2].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { inline(g[1].ifEmpty { g[2] }) }
                         g[3].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { inline(g[3]) }
-                        g[4].isNotEmpty() -> withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeBg)) { append(g[4]) }
+                        g[4].isNotEmpty() -> {
+                            val st = length
+                            withStyle(androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)) { append(g[4]) }
+                            addStringAnnotation(CODE_TAG, "", st, length)
+                        }
                         g[5].isNotEmpty() -> {
                             val url = g[6]
                             withLink(androidx.compose.ui.text.LinkAnnotation.Clickable(url, androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = linkColor))) {
@@ -263,6 +267,46 @@ private fun cellText(src: String, onLink: ((String) -> Unit)?): androidx.compose
     }
 }
 
+private const val CODE_TAG = "md-code"
+
+/**
+ * 表格单元格：行内代码画成圆角小胶囊（和正文一样），每一行单独画、上下留空隙，
+ * 折行时不会和上下行的底色连成一块。
+ */
+@Composable
+private fun TableCell(txt: androidx.compose.ui.text.AnnotatedString, style: androidx.compose.ui.text.TextStyle, header: Boolean,
+                      align: androidx.compose.ui.text.style.TextAlign) {
+    val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    var layout by remember(txt) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val codes = remember(txt) { txt.getStringAnnotations(CODE_TAG, 0, txt.length) }
+    Text(txt,
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).drawBehind {
+            val l = layout ?: return@drawBehind
+            val padX = 3.dp.toPx(); val padY = 1.dp.toPx(); val r = 5.dp.toPx()
+            for (a in codes) {
+                if (a.start >= a.end || a.end > l.layoutInput.text.length) continue
+                val first = l.getLineForOffset(a.start); val last = l.getLineForOffset(a.end - 1)
+                for (ln in first..last) {
+                    val s0 = maxOf(a.start, l.getLineStart(ln)); val e0 = minOf(a.end, l.getLineEnd(ln, visibleEnd = true))
+                    if (s0 >= e0) continue
+                    val x1 = l.getHorizontalPosition(s0, true)
+                    val x2 = if (e0 >= l.getLineEnd(ln, visibleEnd = true)) l.getLineRight(ln) else l.getHorizontalPosition(e0, true)
+                    val left = minOf(x1, x2) - padX; val right = maxOf(x1, x2) + padX
+                    // 胶囊高度按字号来，不按行高：上下行之间留出空隙
+                    val base = l.getLineBaseline(ln)
+                    val fs = style.fontSize.toPx()
+                    val top = base - fs * 0.95f - padY; val bottom = base + fs * 0.25f + padY
+                    drawRoundRect(codeBg, androidx.compose.ui.geometry.Offset(left, top),
+                        androidx.compose.ui.geometry.Size(right - left, bottom - top), androidx.compose.ui.geometry.CornerRadius(r, r))
+                }
+            }
+        },
+        style = style,
+        fontWeight = if (header) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+        textAlign = align,
+        onTextLayout = { layout = it })
+}
+
 /** Markdown 表格：列宽按内容（太宽的列折行），整张表放不下时可以左右滑动；带边框和表头底色 */
 @Composable
 private fun TableCard(t: MdSeg.Table, sizeSp: Float, onLink: ((String) -> Unit)?) {
@@ -273,7 +317,9 @@ private fun TableCard(t: MdSeg.Table, sizeSp: Float, onLink: ((String) -> Unit)?
     val cols = t.header.size
     val all = listOf(t.header) + t.rows
     val texts = all.map { r -> r.map { cellText(it, onLink) } }
-    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = androidx.compose.ui.unit.TextUnit(sizeSp * 0.92f, androidx.compose.ui.unit.TextUnitType.Sp))
+    val style = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = androidx.compose.ui.unit.TextUnit(sizeSp * 0.92f, androidx.compose.ui.unit.TextUnitType.Sp),
+        lineHeight = androidx.compose.ui.unit.TextUnit(sizeSp * 0.92f * 1.8f, androidx.compose.ui.unit.TextUnitType.Sp))
     val grid = remember { object { var colX = IntArray(0); var rowY = IntArray(0) } }
     androidx.compose.foundation.text.selection.SelectionContainer {
         Box(Modifier.clip(shape).border(1.dp, line, shape).horizontalScroll(rememberScrollState())) {
@@ -287,9 +333,8 @@ private fun TableCard(t: MdSeg.Table, sizeSp: Float, onLink: ((String) -> Unit)?
                 content = {
                     texts.forEachIndexed { r, row ->
                         row.forEachIndexed { c, txt ->
-                            Text(txt, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = style,
-                                fontWeight = if (r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
-                                textAlign = when (t.aligns.getOrElse(c) { 'l' }) { 'c' -> androidx.compose.ui.text.style.TextAlign.Center; 'r' -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
+                            TableCell(txt, style, r == 0,
+                                when (t.aligns.getOrElse(c) { 'l' }) { 'c' -> androidx.compose.ui.text.style.TextAlign.Center; 'r' -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
                         }
                     }
                 },
