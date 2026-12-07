@@ -606,6 +606,17 @@ private class RoundedLinkSpan(
 }
 
 /** 圆角行内代码胶囊：紧贴文字高度绘制，避免与上下行碰撞，且短词不会中间折断。 */
+/** 大致的显示宽度：中日韩等全角字符算 2，其余算 1（判断行内代码能不能画成不折行的胶囊） */
+internal fun displayWidth(s: String): Int = s.sumOf { c ->
+    val b = Character.UnicodeBlock.of(c)
+    val wide = b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS || b == Character.UnicodeBlock.HIRAGANA ||
+        b == Character.UnicodeBlock.KATAKANA || b == Character.UnicodeBlock.HANGUL_SYLLABLES ||
+        b == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION || b == Character.UnicodeBlock.ENCLOSED_ALPHANUMERICS ||
+        b == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS ||
+        (b == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS && c !in '\uFF61'..'\uFFDC') // 半角片假名仍算 1
+    if (wide) 2 else 1
+}
+
 private class RoundedCodeSpan(
     private val bgColor: Int,
     private val textColor: Int,
@@ -767,7 +778,7 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
                         val literal = code.literal
                         val inLink = code.parent is Link
                         visitor.builder().append(literal)
-                        if (literal.length <= 26 && !literal.contains('\n')) {
+                        if (displayWidth(literal) <= 26 && !literal.contains('\n')) { // 按显示宽度算：中日文全角字算两个，太宽的胶囊一行放不下会被截断
                             visitor.builder().setSpan(
                                 RoundedCodeSpan(
                                     bgColor = if (inLink) linkBg else codeBg,
