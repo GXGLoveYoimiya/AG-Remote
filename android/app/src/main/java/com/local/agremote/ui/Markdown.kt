@@ -15,6 +15,7 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ReplacementSpan
 import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
 import android.util.TypedValue
 import android.widget.TextView
 import android.widget.Toast
@@ -81,6 +82,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.onSizeChanged
 import org.commonmark.node.Code
+import org.commonmark.node.HtmlInline
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import kotlin.math.ceil
@@ -617,6 +619,25 @@ internal fun displayWidth(s: String): Int = s.sumOf { c ->
     if (wide) 2 else 1
 }
 
+private val U_TAG = Regex("</?(u|ins)>", RegexOption.IGNORE_CASE)
+
+/** 行内代码里模型常写 `<u>残業</u>` 表示画线词：去掉标签，返回去掉后的文字和要画下划线的范围 */
+internal fun stripUnderlineTags(src: String): Pair<String, List<IntRange>> {
+    if (!U_TAG.containsMatchIn(src)) return src to emptyList()
+    val out = StringBuilder()
+    val ranges = mutableListOf<IntRange>()
+    var open = -1
+    var last = 0
+    for (m in U_TAG.findAll(src)) {
+        out.append(src, last, m.range.first)
+        last = m.range.last + 1
+        if (!m.value.startsWith("</")) { if (open < 0) open = out.length }
+        else if (open >= 0) { if (out.length > open) ranges += open until out.length; open = -1 }
+    }
+    out.append(src, last, src.length)
+    return out.toString() to ranges
+}
+
 private class RoundedCodeSpan(
     private val bgColor: Int,
     private val textColor: Int,
@@ -625,6 +646,7 @@ private class RoundedCodeSpan(
     private val padH: Float,
     private val marginH: Float,
     private val padV: Float,
+    private val underlines: List<IntRange> = emptyList(),
 ) : ReplacementSpan() {
     private val rect = RectF()
 
@@ -657,6 +679,19 @@ private class RoundedCodeSpan(
         canvas.drawRoundRect(rect, radius, radius, paint)
         paint.color = textColor
         canvas.drawText(text, start, end, x + marginH + padH, y.toFloat(), paint)
+        if (underlines.isNotEmpty()) {
+            val oldStroke = paint.strokeWidth
+            paint.strokeWidth = (textSizePx / 16f).coerceAtLeast(1f)
+            val uy = y + textSizePx * 0.14f
+            val x0 = x + marginH + padH
+            for (r in underlines) {
+                val a = (start + r.first).coerceIn(start, end)
+                val b = (start + r.last + 1).coerceIn(start, end)
+                if (b <= a) continue
+                canvas.drawLine(x0 + paint.measureText(text, start, a), uy, x0 + paint.measureText(text, start, b), uy, paint)
+            }
+            paint.strokeWidth = oldStroke
+        }
         paint.color = oldColor
         paint.typeface = oldTf
         paint.textSize = oldSz
@@ -775,9 +810,10 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
                     // 行内代码：短内容用圆角胶囊，长内容正常折行；若位于链接内则用主色高亮
                     builder.on(Code::class.java) { visitor, code ->
                         val start = visitor.length()
-                        val literal = code.literal
+                        val (literal, underlines) = stripUnderlineTags(code.literal)
                         val inLink = code.parent is Link
                         visitor.builder().append(literal)
+                        for (r in underlines) visitor.builder().setSpan(UnderlineSpan(), start + r.first, start + r.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         if (displayWidth(literal) <= 26 && !literal.contains('\n')) { // 按显示宽度算：中日文全角字算两个，太宽的胶囊一行放不下会被截断
                             visitor.builder().setSpan(
                                 RoundedCodeSpan(
@@ -788,6 +824,7 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
                                     padH = 5f * density,
                                     marginH = 2f * density,
                                     padV = 1.5f * density,
+                                    underlines = underlines,
                                 ),
                                 start, visitor.length(),
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -796,6 +833,18 @@ private fun MarkwonText(text: String, modifier: Modifier = Modifier, sizeSp: Flo
                             visitor.builder().setSpan(MultiLineCodeBgSpan(if (inLink) linkBg else codeBg), start, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                             visitor.builder().setSpan(TypefaceSpan("monospace"), start, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                             visitor.builder().setSpan(AbsoluteSizeSpan(codeSizePx.toInt()), start, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                    }
+                    // 正文里的 HTML 标签：<u>/<ins> 画下划线，<br> 换行，其余标签不显示
+                    val uStarts = ArrayDeque<Int>()
+                    builder.on(HtmlInline::class.java) { visitor, node ->
+                        val tag = node.literal.trim().lowercase()
+                        when {
+                            tag == "<u>" || tag == "<ins>" -> uStarts.addLast(visitor.length())
+                            tag == "</u>" || tag == "</ins>" -> uStarts.removeLastOrNull()?.let {
+                                if (visitor.length() > it) visitor.builder().setSpan(UnderlineSpan(), it, visitor.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                            tag.matches(Regex("<br\\s*/?>")) -> visitor.forceNewLine()
                         }
                     }
                     // 链接：短标签用 Antigravity 风格圆角主色胶囊，长链接正常折行高亮

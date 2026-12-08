@@ -3655,7 +3655,9 @@ async function dl(){
             }
           }
           const conversationOnly = b.revertFiles === false || b.conversationOnly === true;
-          await rpc('RevertToCascadeStep', { cascadeId: id, stepIndex, conversationOnly }, 30000);
+          // RevertToCascadeStep 会保留 stepIndex 这一步本身（只删它后面的）：要撤回这条消息就得回到它的前一步。
+          // 第一条消息传 -1，等于清空整个对话。
+          await rpc('RevertToCascadeStep', { cascadeId: id, stepIndex: stepIndex - 1, conversationOnly }, 30000);
           push({ type: 'changed', ids: [id] });
           return send(res, 200, { ok: true });
         }
