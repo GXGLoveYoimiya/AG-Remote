@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -3088,8 +3089,11 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                 // 输入区：展开/收起进度直接与系统键盘实时高度 1:1 绑定（怎么来的就怎么回去，120Hz 同步无卡顿），
                 // 发送中/有文字/录音时由 stayProgress 平滑接管，且「+」和主按钮始终固定不闪烁。
                 val imePx = WindowInsets.ime.getBottom(density)
+                // 分母用这次键盘要弹到的高度：换成更矮的键盘（如从日文键盘换回英文）后进度照样能到 1，
+                // 不会卡在半展开（模型按钮压在“+”底下）；收起时目标是 0，沿用最后一次打开的高度
+                val imeTarget = WindowInsets.imeAnimationTarget.getBottom(density)
                 var peakIme by remember { mutableIntStateOf(0) }
-                if (imePx > peakIme) peakIme = imePx
+                if (imeTarget > 0) peakIme = imeTarget else if (imePx > peakIme) peakIme = imePx
                 val stayExpanded = sending || working || text.isNotEmpty() || voiceActive || atts.isNotEmpty() || mentions.isNotEmpty() || slashChips.isNotEmpty()
                 val imeFrac = if (peakIme > 0) (imePx.toFloat() / peakIme).coerceIn(0f, 1f) else if (imeVisible) 1f else 0f
                 val stayProgress by animateFloatAsState(
