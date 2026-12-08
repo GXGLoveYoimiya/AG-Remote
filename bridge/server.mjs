@@ -1466,12 +1466,31 @@ async function saveAutomation(b) {
         if (!b.model) b.model = ((old.args || []).find(a => /^--model=/.test(a)) || '').slice(8);
       }
     } catch {}
-    await rpc('ManageSidecar', { sidecarId: b.id, action: 'SIDECAR_ACTION_UPDATE', config: automationConfig(b) });
+    const cfg = automationConfig(b);
+    await rpc('ManageSidecar', { sidecarId: b.id, action: 'SIDECAR_ACTION_UPDATE', config: cfg });
+    await waitSidecarApplied(b.id, cfg);
     return b.id;
   }
   const slug = (String(b.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'automation') + '-' + randomBytes(3).toString('hex');
-  await rpc('ManageSidecar', { sidecarId: slug, action: 'SIDECAR_ACTION_CREATE', config: automationConfig(b) });
+  const cfg = automationConfig(b);
+  await rpc('ManageSidecar', { sidecarId: slug, action: 'SIDECAR_ACTION_CREATE', config: cfg });
+  await waitSidecarApplied(slug, cfg);
   return slug;
+}
+
+/**
+ * Antigravity 收到修改几毫秒就回复成功，但要再过约半秒新内容才读得到：
+ * 等到读回来的名称、时间和内容都是新的再返回，免得手机马上刷新时看到的还是旧的，以为没保存。最多等 5 秒。
+ */
+async function waitSidecarApplied(id, cfg) {
+  const want = JSON.stringify([cfg.displayName, cfg.args]);
+  for (let i = 0; i < 25; i++) {
+    try {
+      const sc = ((await rpc('GetSidecars', {})).sidecars || []).find(x => x.sidecarId === id);
+      if (sc && JSON.stringify([sc.config?.displayName, sc.config?.args]) === want) return;
+    } catch {}
+    await new Promise(r => setTimeout(r, 200));
+  }
 }
 
 // ---------------- 动作 ----------------
