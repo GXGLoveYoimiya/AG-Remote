@@ -110,12 +110,12 @@ AG Remote 讓你在手機上也能使用電腦裡的 Antigravity：看著 agent 
 
 ## 安裝
 
-1. 從 [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) 下載 `AGRemote-PC.zip`，解壓縮後雙擊 `install.cmd`。
+1. 從 [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) 下載 `AGRemote-PC-x.y.zip`，解壓縮後雙擊 `install.cmd`。
    - 程式會安裝至 `%LOCALAPPDATA%\AGRemote`，不需要系統管理員權限。
    - 僅在新增防火牆規則時會彈出一次權限視窗，規則只放行 Tailscale 位址。
    - 內建 Node.js，無須另外安裝。
 2. 安裝完成後會自動開啟配對頁。日後可從「開始」功能表或桌面上的「AG Remote」再次開啟。
-3. 在手機上安裝 `AGRemote.apk`。可從 Releases 下載，或用手機瀏覽器開啟配對頁顯示的下載連結。
+3. 在手機上安裝 `AGRemote-x.y.apk`。可從 Releases 下載，或用手機瀏覽器開啟配對頁顯示的下載連結。
 4. 開啟 App，輸入配對頁上的電腦位址與 6 位數配對碼。
 
 **更新**：App 有新版本時會自動提示；電腦端只要在配對頁點選「檢查更新」即可一鍵升級。

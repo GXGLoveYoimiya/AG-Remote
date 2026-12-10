@@ -110,12 +110,12 @@ Celular e PC se conectam via [Tailscale](https://tailscale.com/), sem passar por
 
 ## Instalação
 
-1. Baixe `AGRemote-PC.zip` em [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases), extraia e dê um duplo clique em `install.cmd`.
+1. Baixe `AGRemote-PC-x.y.zip` em [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases), extraia e dê um duplo clique em `install.cmd`.
    - Instala em `%LOCALAPPDATA%\AGRemote`, sem exigir privilégios de administrador.
    - Pede elevação apenas uma vez para criar a regra de firewall liberando somente endereços do Tailscale.
    - Já inclui o Node.js; não precisa instalar à parte.
 2. Ao concluir, a página de pareamento abre automaticamente. Depois, você pode abri-la pelo menu Iniciar ou pelo atalho “AG Remote” na área de trabalho.
-3. Instale `AGRemote.apk` no celular — pelos Releases ou abrindo no navegador do celular o link de download exibido na página de pareamento.
+3. Instale `AGRemote-x.y.apk` no celular — pelos Releases ou abrindo no navegador do celular o link de download exibido na página de pareamento.
 4. Abra o app e informe o endereço do PC e o código de pareamento de 6 dígitos mostrados na página.
 
 **Atualização**: o app avisa quando sai uma nova versão; no PC, clique em “Verificar atualizações” na página de pareamento.

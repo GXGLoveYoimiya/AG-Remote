@@ -110,12 +110,12 @@ Handy und PC verbinden sich direkt über [Tailscale](https://tailscale.com/), oh
 
 ## Installation
 
-1. Lade `AGRemote-PC.zip` aus den [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) herunter, entpacke das Archiv und klicke doppelt auf `install.cmd`.
+1. Lade `AGRemote-PC-x.y.zip` aus den [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) herunter, entpacke das Archiv und klicke doppelt auf `install.cmd`.
    - Installiert nach `%LOCALAPPDATA%\AGRemote`, ohne Administratorrechte.
    - Fragt nur einmal nach höheren Rechten, um eine Firewall-Regel anzulegen, die ausschließlich Tailscale-Adressen zulässt.
    - Node.js ist bereits enthalten und muss nicht separat installiert werden.
 2. Nach dem Setup öffnet sich automatisch die Kopplungsseite. Später erreichst du sie über „AG Remote“ im Startmenü oder auf dem Desktop.
-3. Installiere `AGRemote.apk` auf dem Handy – entweder aus den Releases oder über den Download-Link auf der Kopplungsseite.
+3. Installiere `AGRemote-x.y.apk` auf dem Handy – entweder aus den Releases oder über den Download-Link auf der Kopplungsseite.
 4. Öffne die App und gib die PC-Adresse sowie den 6-stelligen Kopplungscode von der Kopplungsseite ein.
 
 **Updates**: Die App meldet neue Versionen automatisch; beim PC-Dienst genügt ein Klick auf „Nach Updates suchen“ auf der Kopplungsseite.

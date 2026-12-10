@@ -110,12 +110,12 @@ Le téléphone et le PC communiquent via [Tailscale](https://tailscale.com/), sa
 
 ## Installation
 
-1. Téléchargez `AGRemote-PC.zip` depuis [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases), extrayez-le puis double-cliquez sur `install.cmd`.
+1. Téléchargez `AGRemote-PC-x.y.zip` depuis [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases), extrayez-le puis double-cliquez sur `install.cmd`.
    - S'installe dans `%LOCALAPPDATA%\AGRemote`, sans droits d'administrateur.
    - Demande une élévation une seule fois pour ajouter une règle de pare-feu n'autorisant que les adresses Tailscale.
    - Node.js est inclus : aucune installation séparée n'est requise.
 2. La page d'association s'ouvre automatiquement à la fin. Vous pourrez la rouvrir depuis « AG Remote » dans le menu Démarrer ou sur le bureau.
-3. Installez `AGRemote.apk` sur votre téléphone, depuis Releases ou en ouvrant le lien de téléchargement affiché sur la page d'association.
+3. Installez `AGRemote-x.y.apk` sur votre téléphone, depuis Releases ou en ouvrant le lien de téléchargement affiché sur la page d'association.
 4. Ouvrez l'application et saisissez l'adresse du PC ainsi que le code d'association à 6 chiffres.
 
 **Mise à jour** : l'app vous avertit dès qu'une nouvelle version est disponible ; côté PC, cliquez sur « Rechercher des mises à jour » sur la page d'association.

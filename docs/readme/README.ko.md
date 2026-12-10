@@ -110,12 +110,12 @@ AG Remote를 사용하면 스마트폰에서 PC의 Antigravity를 쓸 수 있습
 
 ## 설치
 
-1. [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases)에서 `AGRemote-PC.zip`을 다운로드해 압축을 풀고 `install.cmd`를 두 번 클릭합니다.
+1. [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases)에서 `AGRemote-PC-x.y.zip`을 다운로드해 압축을 풀고 `install.cmd`를 두 번 클릭합니다.
    - `%LOCALAPPDATA%\AGRemote`에 설치되며 관리자 권한이 필요하지 않습니다.
    - Tailscale 주소만 허용하는 방화벽 규칙을 추가할 때만 권한 확인 창이 한 번 뜹니다.
    - Node.js가 내장되어 있어 별도로 설치할 필요가 없습니다.
 2. 설치가 끝나면 페어링 페이지가 자동으로 열립니다. 이후에는 시작 메뉴나 바탕화면의 ‘AG Remote’로 다시 열 수 있습니다.
-3. 스마트폰에 `AGRemote.apk`를 설치합니다. Releases에서 받거나 페어링 페이지에 표시된 다운로드 링크를 스마트폰 브라우저로 여세요.
+3. 스마트폰에 `AGRemote-x.y.apk`를 설치합니다. Releases에서 받거나 페어링 페이지에 표시된 다운로드 링크를 스마트폰 브라우저로 여세요.
 4. 앱을 열고 페어링 페이지에 나온 PC 주소와 6자리 페어링 코드를 입력합니다.
 
 **업데이트**: 앱에 새 버전이 나오면 자동으로 알려주며, PC 서비스는 페어링 페이지에서 ‘업데이트 확인’을 누르면 바로 업그레이드됩니다.

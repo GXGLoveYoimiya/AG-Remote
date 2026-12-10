@@ -110,12 +110,12 @@ AG Remote を使うと、PC 上の Antigravity をスマホから操作できま
 
 ## インストール
 
-1. [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) から `AGRemote-PC.zip` をダウンロードして展開し、`install.cmd` をダブルクリックします。
+1. [Releases](https://github.com/GXGLoveYoimiya/AG-Remote/releases) から `AGRemote-PC-x.y.zip` をダウンロードして展開し、`install.cmd` をダブルクリックします。
    - `%LOCALAPPDATA%\AGRemote` にインストールされ、管理者権限は不要です。
    - Tailscale のアドレスのみを許可するファイアウォール規則を追加するときだけ、権限確認が 1 回表示されます。
    - Node.js が同梱されているため、別途インストールする必要はありません。
 2. セットアップ完了後にペアリングページが自動で開きます。以降はスタートメニューまたはデスクトップの「AG Remote」から開けます。
-3. スマホに `AGRemote.apk` をインストールします。Releases からダウンロードするか、ペアリングページに表示されるダウンロードリンクをスマホのブラウザで開いてください。
+3. スマホに `AGRemote-x.y.apk` をインストールします。Releases からダウンロードするか、ペアリングページに表示されるダウンロードリンクをスマホのブラウザで開いてください。
 4. アプリを開き、ペアリングページに表示されている PC のアドレスと 6 桁のペアリングコードを入力します。
 
 **アップデート**：アプリに新バージョンがあると自動で案内が表示されます。PC サービスはペアリングページの「アップデートを確認」からワンクリックで更新できます。
