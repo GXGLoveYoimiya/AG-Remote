@@ -106,6 +106,7 @@ The phone and the PC connect over [Tailscale](https://tailscale.com/); nothing g
 
 - Windows 10/11 with Antigravity installed and running.
 - Android 10 or later.
+  So far it has only been tested on a Xiaomi 15 Pro. If you run into problems on other devices, please open an Issue.
 - Tailscale on both the PC and the phone, signed in to the same account.
 
 ## Install

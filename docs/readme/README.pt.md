@@ -106,6 +106,7 @@ Celular e PC se conectam via [Tailscale](https://tailscale.com/), sem passar por
 
 - Windows 10/11 com o Antigravity instalado e aberto.
 - Android 10 ou superior.
+  Até agora, só foi testado em um Xiaomi 15 Pro. Se tiver problemas em outros aparelhos, abra uma Issue.
 - Tailscale instalado no PC e no celular, conectado à mesma conta.
 
 ## Instalação
