@@ -106,7 +106,7 @@ AG Remote を使うと、PC 上の Antigravity をスマホから操作できま
 
 - Windows 10/11（Antigravity がインストール済みで起動していること）。
 - Android 10 以降。
-  現在、実機での動作確認は Xiaomi 15 Pro のみです。ほかの機種で問題があれば Issue でお知らせください。
+  現在、実機での動作確認は Xiaomi 15 Pro のみです。ほかの機種で問題があれば [Issue](https://github.com/GXGLoveYoimiya/AG-Remote/issues) でお知らせください。
 - PC とスマホの両方に Tailscale をインストールし、同じアカウントでサインインしていること。
 
 ## インストール

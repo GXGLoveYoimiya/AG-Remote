@@ -106,7 +106,7 @@ Le téléphone et le PC communiquent via [Tailscale](https://tailscale.com/), sa
 
 - Windows 10/11 avec Antigravity installé et ouvert.
 - Android 10 ou version ultérieure.
-  Pour l'instant, l'application n'a été testée que sur un Xiaomi 15 Pro. En cas de problème sur un autre appareil, n'hésitez pas à ouvrir une Issue.
+  Pour l'instant, l'application n'a été testée que sur un Xiaomi 15 Pro. En cas de problème sur un autre appareil, n'hésitez pas à ouvrir une [Issue](https://github.com/GXGLoveYoimiya/AG-Remote/issues).
 - Tailscale installé sur le PC et le téléphone, connecté au même compte.
 
 ## Installation

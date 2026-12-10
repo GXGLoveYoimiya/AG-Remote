@@ -106,7 +106,7 @@ AG Remote 让你在手机上使用电脑里的 Antigravity：看 agent 干活、
 
 - Windows 10/11，已安装并打开 Antigravity。
 - Android 10 或更高版本。
-  目前只在 Xiaomi 15 Pro 上实际测试过，其他机型如有问题，欢迎提 Issue。
+  目前只在 Xiaomi 15 Pro 上实际测试过，其他机型如有问题，欢迎提 [Issue](https://github.com/GXGLoveYoimiya/AG-Remote/issues)。
 - 电脑和手机都装好 Tailscale，并登录同一个账号。
 
 ## 安装
