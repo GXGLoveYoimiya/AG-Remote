@@ -56,15 +56,23 @@ import com.local.agremote.ui.SetupScreen
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
+    private companion object { const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK" }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         handleIntent(intent)
+        val askPerms = mutableListOf<String>()
         // 推送开着就要通知权限（Android 13+）
         if (Build.VERSION.SDK_INT >= 33 && vm.prefs.notify &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            askPerms += Manifest.permission.POST_NOTIFICATIONS
         }
+        // Android 17+ 的“本地网络”权限：没有它，用局域网地址（192.168.x.x 等）连电脑会直接超时
+        if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+            askPerms += LOCAL_NETWORK
+        }
+        if (askPerms.isNotEmpty()) requestPermissions(askPerms.toTypedArray(), 1)
         setContent {
             val themeCfg by vm.theme.collectAsState()
             val langCode by vm.language.collectAsState()

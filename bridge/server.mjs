@@ -108,7 +108,7 @@ function adminState() {
       return {
         id, name: d.name || '', pairedAt: d.pairedAt || '',
         lastSeen: seen ? new Date(seen.at).toISOString() : '', ip: seen?.ip || '',
-        online: (deviceLive.get(id) || 0) > 0 || (!!seen && now - seen.at < 15000),
+        online: (deviceLive.get(id) || 0) > 0 || (!!seen && now - seen.at < 60000), // App 切后台被系统暂停时不要马上显示离线
       };
     }),
   };
@@ -2970,13 +2970,19 @@ async function dl(){
 
     if (path === '/api/pair' && req.method === 'POST') {
       const f = pairFails.get(ip) || { n: 0, until: 0 };
-      if (Date.now() < f.until) return send(res, 429, { error: '尝试太多次，请 10 分钟后再试' });
+      if (Date.now() < f.until) {
+        // 告诉手机还要等多久（手机换基站后出口 IP 会变，锁定是按 IP 算的）
+        const wait = Math.ceil((f.until - Date.now()) / 1000);
+        res.setHeader('Retry-After', String(wait));
+        return send(res, 429, { error: `尝试太多次，请 ${Math.ceil(wait / 60)} 分钟后再试`, retryAfter: wait });
+      }
       const b = await readBody(req);
       if (String(b.code || '').trim() !== config.pairCode) {
         f.n++; if (f.n >= 5) { f.n = 0; f.until = Date.now() + 600000; }
         pairFails.set(ip, f);
         return send(res, 403, { error: '配对码不对' });
       }
+      pairFails.delete(ip);
       const token = randomBytes(32).toString('hex');
       config.devices.push({ token, name: String(b.name || '手机').slice(0, 60), pairedAt: new Date().toISOString() });
       saveConfig();
@@ -4035,6 +4041,12 @@ server.on('error', e => {
 });
 process.on('uncaughtException', e => log('未处理的异常（已忽略，服务继续运行）：', e?.stack || e));
 process.on('unhandledRejection', e => log('未处理的异常（已忽略，服务继续运行）：', e?.stack || e));
+
+// 实时推送的独立心跳：手机 20 秒收不到任何数据就当断线重连，而常规推送要等查询 Antigravity，
+// 查询卡住时会超过 20 秒，所以每 10 秒单独发一行注释保活，不依赖业务轮询
+setInterval(() => {
+  for (const c of clients) { try { c.write(': ping\n\n'); } catch {} }
+}, 10000).unref();
 
 // 每 10 分钟清理一次：排队消息的附件超过 30 分钟没被用掉就丢掉；每个对话的发送设置最多留最近 300 个
 setInterval(() => {
