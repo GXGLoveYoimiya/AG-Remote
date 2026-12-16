@@ -674,10 +674,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(vm: AppVie
                 }
             }
             CardDivider()
-            ListRow(tr("开源许可") + " · GPL-3.0", Icons.Rounded.Description, desc = "$REPO/blob/main/LICENSE".removePrefix("https://"), end = RowEnd.None,
-                trailing = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
-                openWebLink(ctx, "$REPO/blob/main/LICENSE")
-            }
+            // 只显示许可名称，不可点击
+            ListRow(tr("开源许可"), Icons.Rounded.Description, desc = "GPL-3.0", end = RowEnd.None)
         }
     }
     item { Spacer(Modifier.height(24.dp)) }
