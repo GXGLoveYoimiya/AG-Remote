@@ -184,6 +184,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
@@ -798,7 +799,7 @@ private fun PlanChecklistCard(steps: List<com.local.agremote.PlanStep>) {
         border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        TopAnchored(expanded) { Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -855,7 +856,7 @@ private fun PlanChecklistCard(steps: List<com.local.agremote.PlanStep>) {
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -1228,6 +1229,67 @@ private fun StepItem(
     }
 }
 
+/** 长消息折叠后显示的行数。 */
+private const val USER_BUBBLE_LINES = 6
+/** 至少这么多行才折叠：只比折叠后多一两行时折了也省不了地方（“展开”按钮本身还占一行），直接全显示。 */
+private const val USER_BUBBLE_FOLD_AT = 10
+
+/**
+ * 倒序聊天列表里的可展开内容：[key]（展开状态）一变，高度从原来的平滑过渡到新的，
+ * 并在同一帧按高度差滚动列表抵消——顶部停在原处，只有底部伸缩（倒序列表默认会把它往上顶）。
+ * 其他原因的高度变化（比如回复还在流式输出）不做动画，照常跟随。
+ */
+@Composable
+private fun TopAnchored(key: Any?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val listState = LocalChatListState.current
+    val refs = remember { IntArray(3) { -1 } } // [上次布局高度, 内容实际高度, 状态刚变、动画还没开始时停在的高度]
+    val keyRef = remember { arrayOf(key) }
+    var animH by remember { mutableIntStateOf(-1) } // 动画中显示的高度，-1 = 不在动画
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        if (!started) { started = true; return@LaunchedEffect }
+        withFrameNanos {} // 等新内容量出高度
+        val from = refs[2].takeIf { it >= 0 } ?: animH.takeIf { it >= 0 } ?: refs[0]
+        refs[2] = -1
+        if (from < 0) return@LaunchedEffect
+        var cur = from
+        animH = from
+        val step: (Int) -> Unit = { newH ->
+            val dh = newH - cur
+            if (dh != 0) {
+                cur = newH
+                animH = newH
+                Snapshot.sendApplyNotifications()
+                val used = listState?.dispatchRawDelta(dh.toFloat())
+                android.util.Log.d("AGAnchor", "step h=$newH dh=$dh used=$used first=${listState?.firstVisibleItemIndex}/${listState?.firstVisibleItemScrollOffset}")
+            }
+        }
+        Animatable(0f).animateTo(1f, tween(220, easing = FastOutSlowInEasing)) {
+            step((from + (refs[1] - from) * value).roundToInt())
+        }
+        step(refs[1])
+        animH = -1
+    }
+    androidx.compose.ui.layout.Layout(content, modifier.clipToBounds().onGloballyPositioned {
+        android.util.Log.d("AGAnchor", "pos key=$key top=${it.positionInWindow().y} h=${it.size.height} first=${listState?.firstVisibleItemIndex}/${listState?.firstVisibleItemScrollOffset}")
+    }) { measurables, c ->
+        val ps = measurables.map { it.measure(c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)) }
+        val w = ps.maxOfOrNull { it.width } ?: c.minWidth
+        val full = ps.maxOfOrNull { it.height } ?: 0
+        refs[1] = full
+        if (keyRef[0] != key) { keyRef[0] = key; if (refs[0] >= 0) refs[2] = refs[0] }
+        // 每次都先读 animH：只有读过，动画中它变了才会重新排版（之前状态刚变那一帧没读到，高度就卡住了）
+        val a = animH
+        val h = when {
+            refs[2] >= 0 -> refs[2]
+            a >= 0 -> a
+            else -> full
+        }.coerceIn(c.minHeight, c.maxHeight)
+        refs[0] = h
+        layout(w, h) { ps.forEach { it.place(0, 0) } }
+    }
+}
+
 @Composable
 private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.agremote.StepAttachment> = emptyList(),
                        local: List<com.local.agremote.Attachment> = emptyList(),
@@ -1315,90 +1377,58 @@ private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.ag
             val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
             val maxBubbleDp = (screenWidthDp - 28.dp).coerceAtMost(320.dp)
             val maxTextPx = with(density) { (maxBubbleDp - 28.dp).roundToPx().coerceAtLeast(1) }
-            // 折叠静止时只测量前 7 行（O(1) 极快，且不用 BoxWithConstraints 避免 LazyColumn 滚动子组合卡顿）
+            // 只量前 USER_BUBBLE_FOLD_AT 行就知道要不要折叠（不用 BoxWithConstraints，免得 LazyColumn 滚动时重新子组合卡顿）
             val probe = remember(annotated, bodyStyle, maxTextPx) {
                 textMeasurer.measure(
                     text = annotated,
                     style = bodyStyle,
-                    maxLines = 7,
+                    maxLines = USER_BUBBLE_FOLD_AT,
                     constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxTextPx),
                 )
             }
-            val canCollapse = probe.lineCount > 6 || probe.hasVisualOverflow
-            val collapsedPx = remember(probe) {
-                with(density) {
-                    if (probe.lineCount >= 6) probe.getLineBottom(5) + 20.dp.toPx() else probe.size.height + 20.dp.toPx()
-                }
-            }
-            var fullPx by remember(text, maxTextPx) { androidx.compose.runtime.mutableFloatStateOf(0f) }
-            if (expanded && fullPx == 0f && canCollapse) {
-                val fullMeasured = textMeasurer.measure(
-                    text = annotated,
-                    style = bodyStyle,
-                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxTextPx),
-                )
-                fullPx = with(density) { fullMeasured.size.height + 38.dp.toPx() }
-            }
-            val heightAnim = remember(text, maxTextPx) {
-                androidx.compose.animation.core.Animatable(if (expanded && fullPx > 0f) fullPx else collapsedPx)
-            }
-            val fadeAnim = remember(text) {
-                androidx.compose.animation.core.Animatable(if (canCollapse && !expanded) 1f else 0f)
-            }
-            LaunchedEffect(expanded, canCollapse, collapsedPx, fullPx) {
-                if (!canCollapse) return@LaunchedEffect
-                val targetH = if (expanded) fullPx.takeIf { it > 0f } ?: collapsedPx else collapsedPx
-                if (kotlin.math.abs(heightAnim.value - targetH) > 1f) {
-                    heightAnim.animateTo(targetH, tween(170, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                }
-            }
-            LaunchedEffect(expanded, canCollapse) {
-                val targetA = if (canCollapse && !expanded) 1f else 0f
-                if (kotlin.math.abs(fadeAnim.value - targetA) > 0.01f) {
-                    fadeAnim.animateTo(targetA, tween(140))
-                }
-            }
-            val animatingOrExpanded = expanded || heightAnim.value > collapsedPx + 1f
-            val animHDp = with(density) { heightAnim.value.toDp() }
-            Box(
-                if (canCollapse) Modifier.height(animHDp).clipToBounds()
-                else Modifier
+            val canCollapse = probe.lineCount >= USER_BUBBLE_FOLD_AT
+            val textColor = if ((bubbleBg.red * 0.299f + bubbleBg.green * 0.587f + bubbleBg.blue * 0.114f) > 0.5f) Color.Black
+                else MaterialTheme.colorScheme.onPrimaryContainer
+            val collapsed = canCollapse && !expanded
+            // 长消息：收起时只显示完整的前几行（最后一行渐隐），“展开/收起”单独占一行，不压在文字上；
+            // 只有点“展开/收起”才切换；展开收起时顶部不动，只有底部伸缩
+            TopAnchored(expanded) { Column(
+                Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = if (canCollapse) 2.dp else 10.dp),
             ) {
-                SelectionContainer {
-                    Text(
-                        annotated,
-                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        color = if ((bubbleBg.red * 0.299f + bubbleBg.green * 0.587f + bubbleBg.blue * 0.114f) > 0.5f) Color.Black else MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = bodyStyle,
-                        maxLines = if (!canCollapse || animatingOrExpanded) Int.MAX_VALUE else 7,
-                    )
-                }
-                if (canCollapse) {
-                    val fadeAlpha = fadeAnim.value
-                    if (fadeAlpha > 0.01f) {
+                Box {
+                    SelectionContainer {
+                        Text(
+                            annotated,
+                            color = textColor,
+                            style = bodyStyle,
+                            maxLines = if (collapsed) USER_BUBBLE_LINES else Int.MAX_VALUE,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+                        )
+                    }
+                    if (collapsed) {
+                        val lineH = with(density) { (probe.getLineBottom(0) - probe.getLineTop(0)).toDp() }
                         Box(
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(40.dp)
+                                .height(lineH)
                                 .background(
                                     androidx.compose.ui.graphics.Brush.verticalGradient(
                                         0f to bubbleBg.copy(alpha = 0f),
-                                        0.65f to bubbleBg.copy(alpha = 0.9f * fadeAlpha),
-                                        1f to bubbleBg.copy(alpha = fadeAlpha),
+                                        1f to bubbleBg,
                                     ),
                                 ),
                         )
                     }
+                }
+                if (canCollapse) {
                     val subTint = iconInk()
                     Row(
                         Modifier
-                            .align(Alignment.BottomEnd)
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                            ) { expanded = !expanded }
-                            .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+                            .align(Alignment.End)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { expanded = !expanded }
+                            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -1409,13 +1439,13 @@ private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.ag
                         Spacer(Modifier.width(2.dp))
                         Icon(
                             if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            if (expanded) tr("收起") else tr("展开"),
+                            null,
                             Modifier.size(16.dp),
                             tint = subTint,
                         )
                     }
                 }
-            }
+            } }
         }
         if (queued) {
             Row(
@@ -1791,7 +1821,7 @@ private fun FilesChangedCard(r: ChatRow.FileSummary, onReview: () -> Unit) {
         border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        TopAnchored(expanded) { Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1870,7 +1900,7 @@ private fun FilesChangedCard(r: ChatRow.FileSummary, onReview: () -> Unit) {
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -2233,9 +2263,9 @@ private fun ToolRow(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(200, easing = FastOutSlowInEasing)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column {
+        TopAnchored(open) { Column {
             Row(
                 Modifier.fillMaxWidth().clickable(enabled = canOpenSub || hasMore) {
                     if (subId != null && onOpenSubagent != null) onOpenSubagent.invoke(subId, step.text.ifBlank { step.title })
@@ -2272,7 +2302,7 @@ private fun ToolRow(
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -2662,7 +2692,8 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
         draftRestoredKey = vm.draftKey(id)
         vm.clearDraft(id)
         textState.clearText()
-        vm.send(t.trim().ifBlank { if (atts.isNotEmpty()) "请看附件。" else "" }) { }
+        // 只发附件不打字时正文就是空的，和电脑上一样，不替用户补话
+        vm.send(t.trim()) { }
     }
     // 开始录音时记录光标前后两段文字，识别结果精准插在闪烁光标位置后面，并把光标移到新插入文字末尾
     var baseBefore by remember { mutableStateOf("") }

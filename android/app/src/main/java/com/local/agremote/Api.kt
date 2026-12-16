@@ -49,7 +49,8 @@ data class Attachment(
 /** 消息里 @ 的连接器（插件），和电脑上输入框里的小标签一样。 */
 data class Mention(val name: String, val logo: String)
 
-data class StepAttachment(val name: String, val mime: String, val path: String, val ref: String = "")
+/** size = 字节数，电脑端知道时才有（0 = 不知道）。 */
+data class StepAttachment(val name: String, val mime: String, val path: String, val ref: String = "", val size: Long = 0)
 
 data class ArtifactFile(
     val name: String, val path: String, val mime: String, val size: Long,
@@ -537,6 +538,9 @@ class Api(private val prefs: Prefs) {
         .build()
     /** SSE 用：读取超时 20 秒，服务端每 1.2 秒推一次心跳，超时即说明断线。 */
     val streamClient: OkHttpClient = client.newBuilder().readTimeout(20, TimeUnit.SECONDS).build()
+    /** 配对、启动后首次连接用：Tailscale 隧道刚建立时握手可能要十几秒，连接超时放宽到 15 秒。 */
+    private val firstConnectClient: OkHttpClient = client.newBuilder().connectTimeout(15, TimeUnit.SECONDS).build()
+    val firstStreamClient: OkHttpClient = streamClient.newBuilder().connectTimeout(15, TimeUnit.SECONDS).build()
     /** 操控请求专用快速超时客户端：防止单个丢包卡住串行队列 40 秒。 */
     private val inputClient: OkHttpClient = client.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(3, TimeUnit.SECONDS).build()
     /** 发消息/带附件上传专用：放宽写入与读取超时，防止弱网传图或电脑忙碌时超时失败。 */
@@ -576,8 +580,13 @@ class Api(private val prefs: Prefs) {
     suspend fun pair(code: String, name: String): String = pairAt(prefs.host, prefs.port, code, name)
 
     suspend fun pairAt(host: String, port: Int, code: String, name: String): String {
-        val o = call(Request.Builder().url("http://${host.trim()}:$port/api/pair")
-            .post(JSONObject().put("code", code).put("name", name).toString().toRequestBody(json)).build())
+        val r = Request.Builder().url("http://${host.trim()}:$port/api/pair")
+            .post(JSONObject().put("code", code).put("name", name).toString().toRequestBody(json)).build()
+        // 连不上（超时等）自动再试一次；电脑明确回了错误（配对码不对、被锁定）就不重试，免得多算一次失败
+        val o = try { callWith(firstConnectClient, r) } catch (e: IOException) {
+            if (e is ApiException) throw e
+            callWith(firstConnectClient, r)
+        }
         return o.getString("token")
     }
 
@@ -698,7 +707,7 @@ class Api(private val prefs: Prefs) {
 
     private fun attachmentsJson(list: List<Attachment>) = JSONArray().apply {
         list.forEach {
-            val o = JSONObject().put("mime", it.mime).put("name", it.name)
+            val o = JSONObject().put("mime", it.mime).put("name", it.name).put("size", it.size)
             if (it.remotePath.isNotBlank()) o.put("path", it.remotePath)
             else o.put("data", it.base64)
             put(o)
@@ -1378,7 +1387,7 @@ class Api(private val prefs: Prefs) {
             time = o.optString("time"),
             trajectoryId = o.optString("trajectoryId"), waiting = w,
             attachments = (o.optJSONArray("attachments") ?: JSONArray()).let { a ->
-                (0 until a.length()).map { a.getJSONObject(it).let { x -> StepAttachment(x.optString("name"), x.optString("mime"), x.optString("path"), x.optString("ref")) } }
+                (0 until a.length()).map { a.getJSONObject(it).let { x -> StepAttachment(x.optString("name"), x.optString("mime"), x.optString("path"), x.optString("ref"), x.optLong("size")) } }
             },
             mentions = (o.optJSONArray("mentions") ?: JSONArray()).let { a ->
                 (0 until a.length()).map { a.getJSONObject(it).let { x -> Mention(x.optString("name"), x.optString("logo")) } }

@@ -456,6 +456,17 @@ function normalizeStep(step, index) {
       mime: m.mimeType || '',
       path: String(m.uri),
     }));
+    // 大文件附件是先传到电脑再在正文末尾写一行说明（见 appendPathAttachments）：显示时把说明行换回附件卡片
+    out.text = out.text.replace(PATH_ATTACH_RE, (_, name, size, path) => {
+      const p = path.trim();
+      if (!out.attachments.some(a => a.path.toLowerCase() === p.toLowerCase())) {
+        let bytes = parseUploadSize(size);
+        // 旧版没算大小，说明里写的是 0 B：上传目录里的文件按实际大小补上
+        if (!bytes && isUploadPath(p)) try { bytes = statSync(p).size; } catch {}
+        out.attachments.push({ name: name.trim(), mime: mimeOf(p), path: p, size: bytes });
+      }
+      return '';
+    }).replace(/\n{3,}/g, '\n\n').trim();
     // 实时语音里，语音模型把任务转给 agent 时会以“用户消息”的形式插入内部指令和对话转写，
     // 这不是用户自己发的，不显示（双方说的话由语音记录 voiceChats 单独提供）
     if (/<voice_instructions>|<talker_agent_context>/.test(out.text)) { out.kind = 'hidden'; out.voice = true; }
@@ -636,6 +647,8 @@ const MIME = {
   mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', m4v: 'video/mp4', '3gp': 'video/3gpp',
   mp3: 'audio/mpeg', wav: 'audio/wav',
 };
+// appendPathAttachments 写进正文的大文件附件说明行
+const PATH_ATTACH_RE = /^\[Attachment\] (.+?) \(([^()]*)\) is saved on this PC at: (.+?)(?: \(binary file, do not open it with view_file\))?[ \t]*$/gm;
 // ![alt](file:///C:/a/b.png) 或 ![alt](C:/a/b.png)
 const FILE_IMG_RE = /!\[[^\]]*\]\((?:file:\/\/\/?)?([A-Za-z]:[\\/][^)\s]+)\)/g;
 // [文字](file:///C:/a/b.md) 或裸的 file:///C:/... 链接
@@ -1023,9 +1036,39 @@ function readTranscriptMap(id) {
 const lastUserConfigByConv = new Map();
 const queuedExtrasByConv = new Map();
 
-async function getSteps(id, offset = 0, limit = 0) {
-  const r = await rpc('GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: offset }, 30000);
-  const allRaw = r.steps || [];
+// 某一步数据超过 64 MB（比如 agent 用 view_file 读了上传的大视频）时，Antigravity 读步骤会只返回这一步之前的，
+// 从这一步开始读则直接报错，后面的回复就都读不到了
+const STEP_TOO_BIG_RE = /step at offset \d+ larger than \d+ byte limit/;
+
+/** 读原始步骤；遇到超大的那一步改用精简模式（PROD_UI，不带大块内容）单独读出来，再接着往下读。
+ *  total = 对话的总步数（已知时传入）：返回的步骤不够时说明被这种超大步骤截断了，继续往后补。 */
+async function rawSteps(id, offset, total = 0) {
+  const out = [];
+  let next = offset;
+  for (let guard = 0; guard < 50; guard++) {
+    let got, slimmed = false;
+    try {
+      got = (await rpc('GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: next }, 30000)).steps || [];
+    } catch (e) {
+      if (!STEP_TOO_BIG_RE.test(String(e?.message || ''))) throw e;
+      const slim = (await rpc('GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: next, trajectoryVerbosity: 2 }, 30000)
+        .catch(() => null))?.steps?.[0];
+      if (!slim) break;
+      got = [slim];
+      slimmed = true;
+    }
+    if (!got.length) break;
+    out.push(...got);
+    next += got.length;
+    if (total > 0 && next >= total) break;
+    // 正常读完一段：没有已知总数（或已够数）就到此为止；刚补读了超大步骤则继续读它后面的
+    if (!slimmed && !(total > next)) break;
+  }
+  return out;
+}
+
+async function getSteps(id, offset = 0, limit = 0, total = 0) {
+  const allRaw = await rawSteps(id, offset, total);
   const raw = limit > 0 ? allRaw.slice(0, limit) : allRaw;
   const lastUserCfg = [...allRaw].reverse().find(s => s.userInput?.userConfig)?.userInput?.userConfig;
   if (lastUserCfg) lastUserConfigByConv.set(id, lastUserCfg);
@@ -1503,6 +1546,19 @@ function formatUploadSize(bytes) {
   return `${n} B`;
 }
 
+/** 是不是手机上传到电脑的文件（%USERPROFILE%\.gemini\antigravity\agremote_uploads 下）。 */
+function isUploadPath(p) {
+  const root = join(process.env.USERPROFILE || '', '.gemini', 'antigravity', 'agremote_uploads').toLowerCase();
+  try { return resolve(String(p)).toLowerCase().startsWith(root + sep); } catch { return false; }
+}
+
+/** “95.7 MB” → 字节数（显示附件卡片用，大概值即可）。 */
+function parseUploadSize(s) {
+  const m = /^([\d.]+)\s*(B|KB|MB|GB)$/i.exec(String(s || '').trim());
+  if (!m) return 0;
+  return Math.round(parseFloat(m[1]) * ({ B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 })[m[2].toUpperCase()]);
+}
+
 /** 将只含本机 path（无 inline data）的大文件附件说明追加到消息正文末尾，避免重复追加。 */
 function appendPathAttachments(text, attachments) {
   let out = String(text || '');
@@ -1513,8 +1569,15 @@ function appendPathAttachments(text, attachments) {
     const marker = `is saved on this PC at: ${pathStr}`;
     if (out.includes(marker)) continue;
     const nameStr = String(a.name || 'file');
-    const sizeStr = formatUploadSize(a.size);
-    lines.push(`[Attachment] ${nameStr} (${sizeStr}) ${marker}`);
+    // 手机不传大小，按电脑上实际收到的文件算（只看上传目录里的）
+    let size = Number(a.size) || 0;
+    if (!size && isUploadPath(pathStr)) {
+      try { size = statSync(pathStr).size; } catch {}
+    }
+    // 视频、压缩包等二进制文件提醒 agent 别当文本读：几十 MB 的内容进了对话记录，这条对话就读不出来了
+    const mime = String(a.mime || mimeOf(pathStr));
+    const binary = !/^text\/|json|xml|markdown/.test(mime);
+    lines.push(`[Attachment] ${nameStr} (${formatUploadSize(size)}) ${marker}${binary ? ' (binary file, do not open it with view_file)' : ''}`);
   }
   if (!lines.length) return out;
   return out ? `${out}\n\n${lines.join('\n')}` : lines.join('\n');
@@ -3547,12 +3610,17 @@ async function dl(){
       if (!action && req.method === 'GET') {
         const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
         const limit = Math.max(0, parseInt(url.searchParams.get('limit') || '0', 10) || 0);
-        const [c, { steps, model }, live, voiceChats] = await Promise.all([
+        let [c, { steps, model }, live, voiceChats] = await Promise.all([
           getConversationMeta(id),
           getSteps(id, offset, limit),
           limit === 0 ? getAgentLiveState(id).catch(() => ({ queued: [], bgTasks: [], planArtifacts: [] })) : Promise.resolve({ queued: [], bgTasks: [], planArtifacts: [] }),
           limit === 0 ? getVoiceChats(id) : Promise.resolve([]),
         ]);
+        // 读到的步数比对话总步数少：中间有超大步骤把结果截断了，按总步数补读
+        const total = Number(c?.steps) || 0;
+        if (total > offset + steps.length && (limit === 0 || steps.length < limit)) {
+          ({ steps, model } = await getSteps(id, offset, limit, total));
+        }
         return send(res, 200, { conversation: c || null, steps, model, queued: live.queued, voiceChats, bgTasks: live.bgTasks, planArtifacts: live.planArtifacts });
       }
       if (action === 'overview' && req.method === 'GET') {

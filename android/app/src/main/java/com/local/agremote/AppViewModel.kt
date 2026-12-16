@@ -1167,6 +1167,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun videoThumbBitmap(a: StepAttachment): android.graphics.Bitmap? {
         val key = "v:" + a.path.ifBlank { (_chat.value.id ?: "") + "#" + a.ref }
         mediaCache.get(key)?.let { return it }
+        // 大视频不为了一张缩略图整个下载（经 Tailscale 中继可能要好几分钟），只显示播放图标
+        if (a.size > 20L * 1024 * 1024) return null
         return runCatching {
             val bytes = mediaBytes(a)
             withContext(Dispatchers.IO) {
@@ -1341,15 +1343,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun eventLoop() {
         var backoff = 1000L
+        // 启动（或换电脑）后还没连上过：连接超时放宽，第一次失败不报离线、马上再试一次（Tailscale 隧道冷启动慢）
+        var everConnected = false
+        var firstTries = 0
         while (currentCoroutineContext().isActive) {
             try {
-                val call = api.streamClient.newCall(api.eventsRequest())
+                val call = (if (everConnected) api.streamClient else api.firstStreamClient).newCall(api.eventsRequest())
                 // 换电脑/退到后台取消时立刻断开这条连接（不然它还挂着，收尾时会把新电脑的状态改坏）
                 val h = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
                 try { call.execute().use { resp ->
                     if (resp.code == 401) { if (currentCoroutineContext().isActive) withContext(Dispatchers.Main) { unpair() }; return }
                     if (!resp.isSuccessful) throw ApiException(resp.code, "HTTP ${resp.code}")
                     backoff = 1000L
+                    everConnected = true
                     val src = resp.body.source()
                     while (currentCoroutineContext().isActive) {
                         val line = src.readUtf8Line() ?: break
@@ -1403,6 +1409,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (!currentCoroutineContext().isActive) return
             }
             if (!currentCoroutineContext().isActive) return // 已经换了电脑：不碰新电脑的连接状态
+            if (!everConnected && firstTries++ == 0) continue
             _link.value = Link.Offline
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(15000L)
@@ -2409,7 +2416,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _toast.tryEmit("上传失败：" + err(uploadErr))
                 return@launch
             }
-            runCatching { api.send(cid, "请看附件。", model, prepared, orchestratorModel = orchModel, orchestratorExecutorModel = orchExecModel) }
+            runCatching { api.send(cid, "", model, prepared, orchestratorModel = orchModel, orchestratorExecutorModel = orchExecModel) }
                 .onSuccess { cleanFiles(); _toast.tryEmit("已发送附件") }
                 .onFailure { cleanFiles(); _toast.tryEmit("发送失败：" + err(it)) }
         }
