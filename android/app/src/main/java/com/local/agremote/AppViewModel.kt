@@ -199,13 +199,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _update = MutableStateFlow<UpdateInfo?>(null); val update = _update.asStateFlow()
     private val _updateProgress = MutableStateFlow<Float?>(null); val updateProgress = _updateProgress.asStateFlow()
     private var updateChecked = false
+    /** 关于页“检查更新”那一行的状态：idle / checking / latest / failed / available（有新版本，见 latestUpdateInfo） */
+    private val _updateStatus = MutableStateFlow("idle"); val updateStatus = _updateStatus.asStateFlow()
+    private var latestUpdateInfo: UpdateInfo? = null
+    val latestUpdateVersion: String get() = latestUpdateInfo?.version.orEmpty()
+    /** 关掉更新弹窗后，在关于页再点一次重新打开 */
+    fun reopenUpdate() { latestUpdateInfo?.let { _update.value = it } }
 
     /** 每次启动查一次（App 进程活着时回到前台不重复查） */
     fun checkUpdate(manual: Boolean = false) {
         if (!manual && updateChecked) return
         if (!manual && !_paired.value) return // 还没配对查不了，配对后再查
         updateChecked = true
-        if (manual) _toast.tryEmit("正在检查更新…")
+        if (manual) _updateStatus.value = "checking"
         viewModelScope.launch {
             var r: Pair<String, String>? = null
             for (k in 0 until if (manual) 1 else 5) { // 刚启动可能还没连上电脑：隔几秒再试
@@ -213,10 +219,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (r != null) break
                 kotlinx.coroutines.delay(4000)
             }
-            val (ver, notes) = r ?: run { if (manual) _toast.tryEmit("检查更新失败"); return@launch }
+            val (ver, notes) = r ?: run { if (manual) _updateStatus.value = "failed"; return@launch }
             val cur = runCatching { getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName }.getOrNull().orEmpty()
-            if (newerVersion(ver, cur)) _update.value = UpdateInfo(ver, notes)
-            else if (manual) _toast.tryEmit("已是最新版本")
+            if (newerVersion(ver, cur)) {
+                latestUpdateInfo = UpdateInfo(ver, notes)
+                _updateStatus.value = "available"
+                _update.value = latestUpdateInfo
+            } else if (manual) _updateStatus.value = "latest"
         }
     }
 

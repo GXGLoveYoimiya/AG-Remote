@@ -84,6 +84,11 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Notifications
@@ -127,13 +132,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
     val activeHost = hosts.find { it.id == activeHostId }
     val title = when (page) {
         "usage" -> tr("用量"); "language" -> tr("语言"); "archived" -> tr("已归档的对话"); "hosts" -> tr("连接的电脑"); "voice" -> tr("实时语音")
-        "notify" -> tr("消息推送"); "link" -> tr("链接打开方式"); "sandbox" -> tr("沙盒模式"); "theme" -> tr("主题风格与配色"); "font" -> tr("字体"); else -> tr("设置")
+        "notify" -> tr("消息推送"); "link" -> tr("链接打开方式"); "sandbox" -> tr("沙盒模式"); "theme" -> tr("主题风格与配色"); "font" -> tr("字体"); "about" -> tr("关于"); else -> tr("设置")
     }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.surface, topBar = {
         AppTopBar(title, onBack = { if (page == startPage) onBack() else page = startPage }) {
             if (page == "usage") IconButton(onClick = { vm.loadAccount() }) { Icon(Icons.Rounded.Refresh, tr("刷新")) }
-            if (page == "main") AboutMenu(vm)
         }
     }) { pad ->
         val startListState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -222,6 +226,11 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                     }
                     item {
                         CardGroup {
+                            ListRow(tr("关于"), Icons.Outlined.Info, value = appVersionName()) { page = "about" }
+                        }
+                    }
+                    item {
+                        CardGroup {
                             ListRow(tr("取消配对"), Icons.AutoMirrored.Rounded.Logout, end = RowEnd.None,
                                 titleColor = MaterialTheme.colorScheme.error) { confirmUnpair = true }
                         }
@@ -232,6 +241,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                 "usage" -> {
                     usageItems(vm, account)
                 }
+
+                "about" -> aboutItems(vm)
 
                 "language" -> item {
                     // 语言选择：二级页面（不再用弹出面板），选中后返回上一级
@@ -583,36 +594,88 @@ private fun NotifySettings(vm: AppViewModel) {
     }
 }
 
-private const val REPO = "https://github.com/GXGLoveYoimiya/AGRemote"
+private const val REPO = "https://github.com/GXGLoveYoimiya/AG-Remote"
 
-/** 设置页右上角的“关于”菜单（照 Claude）：版本号、源代码、许可证、帮助与支持。 */
+/** 本机安装的版本号（versionName） */
 @Composable
-private fun AboutMenu(vm: AppViewModel) {
+private fun appVersionName(): String {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var open by remember { mutableStateOf(false) }
-    val version = remember {
-        runCatching {
-            val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-            "${pi.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pi)})"
-        }.getOrDefault("")
-    }
-    Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.Info, tr("关于")) }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = sheetCardColor()) {
-            DropdownMenuItem(text = { Text(tr("版本") + " " + version) }, onClick = {}, enabled = false,
-                colors = androidx.compose.material3.MenuDefaults.itemColors(disabledTextColor = MaterialTheme.colorScheme.onSurface))
-            DropdownMenuItem(text = { Text(tr("检查更新")) }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.Refresh, null) },
-                onClick = { open = false; vm.checkUpdate(manual = true) })
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            listOf(tr("源代码") to REPO, tr("许可证") + " · GPL-3.0" to "$REPO/blob/main/LICENSE").forEach { (label, url) ->
-                DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
-                    onClick = { open = false; openWebLink(ctx, url) })
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            DropdownMenuItem(text = { Text(tr("帮助与支持")) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
-                onClick = { open = false; openWebLink(ctx, "$REPO/issues") })
+    return remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
+}
+
+/** 关于页（照作者其他软件的关于页）：顶部检查更新，下面是软件信息、项目主页、问题反馈、作者、博客、开源许可。 */
+private fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(vm: AppViewModel) {
+    item {
+        val status by vm.updateStatus.collectAsState()
+        val ver = appVersionName()
+        CardGroup {
+            ListRow(
+                if (status == "available") tr("发现新版本 {0}").replace("{0}", vm.latestUpdateVersion) else tr("检查更新"),
+                Icons.Rounded.SystemUpdate,
+                desc = when (status) {
+                    "checking" -> tr("正在检查更新…")
+                    "latest" -> tr("已是最新版本")
+                    "failed" -> tr("检查更新失败")
+                    "available" -> tr("点击查看更新说明")
+                    else -> tr("当前版本 {0}").replace("{0}", ver)
+                },
+                end = if (status == "checking") RowEnd.None else RowEnd.Chevron,
+                trailing = if (status == "checking") ({
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }) else null,
+                onClick = {
+                    when (status) {
+                        "checking" -> {}
+                        "available" -> vm.reopenUpdate()
+                        else -> vm.checkUpdate(manual = true)
+                    }
+                },
+            )
         }
     }
+    item { SectionLabel(tr("关于")) }
+    item {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val ver = appVersionName()
+        val icon = remember {
+            runCatching {
+                val d = ctx.packageManager.getApplicationIcon(ctx.packageName)
+                val px = (48 * ctx.resources.displayMetrics.density).toInt()
+                val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+                d.setBounds(0, 0, px, px); d.draw(android.graphics.Canvas(bmp))
+                bmp.asImageBitmap()
+            }.getOrNull()
+        }
+        val label = remember { ctx.applicationInfo.loadLabel(ctx.packageManager).toString() }
+        CardGroup {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) androidx.compose.foundation.Image(icon, null, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.titleMedium)
+                    Text(tr("版本") + " " + ver, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            listOf(
+                Triple(Icons.Rounded.Code, tr("项目主页"), REPO),
+                Triple(Icons.Rounded.BugReport, tr("问题反馈"), "$REPO/issues"),
+                Triple(Icons.Rounded.Person, tr("作者"), "https://github.com/GXGLoveYoimiya"),
+                Triple(Icons.Rounded.Public, tr("博客"), "https://gxgloveyoimiya.github.io"),
+            ).forEach { (ic, title, url) ->
+                CardDivider()
+                ListRow(title, ic, desc = url.removePrefix("https://"), end = RowEnd.None,
+                    trailing = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+                    openWebLink(ctx, url)
+                }
+            }
+            CardDivider()
+            ListRow(tr("开源许可"), Icons.Rounded.Description, desc = "GPL-3.0", end = RowEnd.None,
+                trailing = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+                openWebLink(ctx, "$REPO/blob/main/LICENSE")
+            }
+        }
+    }
+    item { Spacer(Modifier.height(24.dp)) }
 }
 
 /** 套餐名只留 Pro / Ultra 这样的档位（去掉“Google AI”）。 */
