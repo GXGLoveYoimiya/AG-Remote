@@ -42,7 +42,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,8 +71,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.imePadding
 import com.local.agremote.AppViewModel
@@ -85,9 +82,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -603,12 +602,16 @@ private fun appVersionName(): String {
     return remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
 }
 
-/** 关于页（照作者其他软件的关于页）：顶部检查更新，下面是软件信息、项目主页、问题反馈、作者、博客、开源许可。 */
+/** 关于页（照作者其他软件的关于页）：顶部自动检查更新开关和检查更新，下面是软件信息、项目主页、问题反馈、作者、博客、捐赠、开源许可。 */
 private fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(vm: AppViewModel) {
     item {
         val status by vm.updateStatus.collectAsState()
         val ver = appVersionName()
         CardGroup {
+            var auto by remember { mutableStateOf(vm.prefs.autoUpdateCheck) }
+            ListRow(tr("自动检查更新"), Icons.Rounded.Update, desc = tr("打开应用时检查有没有新版本"),
+                end = RowEnd.Toggle(auto) { auto = it; vm.prefs.autoUpdateCheck = it })
+            CardDivider()
             ListRow(
                 if (status == "available") tr("发现新版本 {0}").replace("{0}", vm.latestUpdateVersion) else tr("检查更新"),
                 Icons.Rounded.SystemUpdate,
@@ -656,11 +659,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(vm: AppVie
                     Text(tr("版本") + " " + ver, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            // 说明文字直接显示链接（去掉 https://）
             listOf(
                 Triple(Icons.Rounded.Code, tr("项目主页"), REPO),
                 Triple(Icons.Rounded.BugReport, tr("问题反馈"), "$REPO/issues"),
                 Triple(Icons.Rounded.Person, tr("作者"), "https://github.com/GXGLoveYoimiya"),
                 Triple(Icons.Rounded.Public, tr("博客"), "https://gxgloveyoimiya.github.io"),
+                Triple(Icons.Rounded.Favorite, tr("捐赠"), "https://gxgloveyoimiya.github.io/donate"),
             ).forEach { (ic, title, url) ->
                 CardDivider()
                 ListRow(title, ic, desc = url.removePrefix("https://"), end = RowEnd.None,
@@ -669,7 +674,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.aboutItems(vm: AppVie
                 }
             }
             CardDivider()
-            ListRow(tr("开源许可"), Icons.Rounded.Description, desc = "GPL-3.0", end = RowEnd.None,
+            ListRow(tr("开源许可") + " · GPL-3.0", Icons.Rounded.Description, desc = "$REPO/blob/main/LICENSE".removePrefix("https://"), end = RowEnd.None,
                 trailing = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
                 openWebLink(ctx, "$REPO/blob/main/LICENSE")
             }

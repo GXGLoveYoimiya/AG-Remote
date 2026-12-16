@@ -209,6 +209,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 每次启动查一次（App 进程活着时回到前台不重复查） */
     fun checkUpdate(manual: Boolean = false) {
         if (!manual && updateChecked) return
+        if (!manual && !prefs.autoUpdateCheck) return
         if (!manual && !_paired.value) return // 还没配对查不了，配对后再查
         updateChecked = true
         if (manual) _updateStatus.value = "checking"

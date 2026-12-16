@@ -390,6 +390,10 @@ class Prefs(ctx: Context) {
         get() = sp.getString("conv_models_json", "{}") ?: "{}"
         set(v) = sp.edit().putString("conv_models_json", v).apply()
     /** 后台消息推送开关（默认开）。 */
+    /** 启动时自动检查更新（以前一直是开的，默认保持开） */
+    var autoUpdateCheck: Boolean
+        get() = sp.getBoolean("auto_update_check", true)
+        set(v) = sp.edit().putBoolean("auto_update_check", v).apply()
     var notify: Boolean
         get() = sp.getBoolean("notify", true)
         set(v) = sp.edit().putBoolean("notify", v).apply()
