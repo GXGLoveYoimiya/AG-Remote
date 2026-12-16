@@ -3,7 +3,6 @@ package com.local.agremote.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -121,6 +120,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,7 +149,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -184,7 +184,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
@@ -1238,9 +1237,10 @@ private const val USER_BUBBLE_FOLD_AT = 10
  * 倒序聊天列表里的可展开内容：[key]（展开状态）一变，高度从原来的平滑过渡到新的，
  * 并在同一帧按高度差滚动列表抵消——顶部停在原处，只有底部伸缩（倒序列表默认会把它往上顶）。
  * 其他原因的高度变化（比如回复还在流式输出）不做动画，照常跟随。
+ * [heightFor]：按内容完整高度算出要显示的高度（多出的部分裁掉）；默认就是完整高度。
  */
 @Composable
-private fun TopAnchored(key: Any?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun TopAnchored(key: Any?, modifier: Modifier = Modifier, heightFor: (Int) -> Int = { it }, content: @Composable () -> Unit) {
     val listState = LocalChatListState.current
     val refs = remember { IntArray(3) { -1 } } // [上次布局高度, 内容实际高度, 状态刚变、动画还没开始时停在的高度]
     val keyRef = remember { arrayOf(key) }
@@ -1260,8 +1260,18 @@ private fun TopAnchored(key: Any?, modifier: Modifier = Modifier, content: @Comp
                 cur = newH
                 animH = newH
                 Snapshot.sendApplyNotifications()
-                val used = listState?.dispatchRawDelta(dh.toFloat())
-                android.util.Log.d("AGAnchor", "step h=$newH dh=$dh used=$used first=${listState?.firstVisibleItemIndex}/${listState?.firstVisibleItemScrollOffset}")
+                if (listState != null) {
+                    val used = listState.dispatchRawDelta(dh.toFloat())
+                    // 内容原本不满一屏时列表滚不动（dispatchRawDelta 按上一次的结果直接返回 0），
+                    // 一旦变得超过一屏，倒序列表会改成贴底排列、整页往上跳。没抵消掉的部分改用
+                    // requestScrollToItem 在这一帧的布局里补上（超出可滚范围的会被列表自己截掉）
+                    val left = dh - used
+                    if (kotlin.math.abs(left) >= 1f) {
+                        listState.requestScrollToItem(
+                            listState.firstVisibleItemIndex,
+                            (listState.firstVisibleItemScrollOffset + left).roundToInt().coerceAtLeast(0),
+                        )
+                    }                }
             }
         }
         Animatable(0f).animateTo(1f, tween(220, easing = FastOutSlowInEasing)) {
@@ -1270,12 +1280,10 @@ private fun TopAnchored(key: Any?, modifier: Modifier = Modifier, content: @Comp
         step(refs[1])
         animH = -1
     }
-    androidx.compose.ui.layout.Layout(content, modifier.clipToBounds().onGloballyPositioned {
-        android.util.Log.d("AGAnchor", "pos key=$key top=${it.positionInWindow().y} h=${it.size.height} first=${listState?.firstVisibleItemIndex}/${listState?.firstVisibleItemScrollOffset}")
-    }) { measurables, c ->
+    androidx.compose.ui.layout.Layout(content, modifier.clipToBounds()) { measurables, c ->
         val ps = measurables.map { it.measure(c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)) }
         val w = ps.maxOfOrNull { it.width } ?: c.minWidth
-        val full = ps.maxOfOrNull { it.height } ?: 0
+        val full = heightFor(ps.maxOfOrNull { it.height } ?: 0)
         refs[1] = full
         if (keyRef[0] != key) { keyRef[0] = key; if (refs[0] >= 0) refs[2] = refs[0] }
         // 每次都先读 animH：只有读过，动画中它变了才会重新排版（之前状态刚变那一帧没读到，高度就卡住了）
@@ -1389,63 +1397,74 @@ private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.ag
             val canCollapse = probe.lineCount >= USER_BUBBLE_FOLD_AT
             val textColor = if ((bubbleBg.red * 0.299f + bubbleBg.green * 0.587f + bubbleBg.blue * 0.114f) > 0.5f) Color.Black
                 else MaterialTheme.colorScheme.onPrimaryContainer
-            val collapsed = canCollapse && !expanded
-            // 长消息：收起时只显示完整的前几行（最后一行渐隐），“展开/收起”单独占一行，不压在文字上；
-            // 只有点“展开/收起”才切换；展开收起时顶部不动，只有底部伸缩
-            TopAnchored(expanded) { Column(
-                Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = if (canCollapse) 2.dp else 10.dp),
-            ) {
+            // 长消息：文字始终按全文排版，只靠外框高度裁切；“展开/收起”那一行固定贴在外框底部，
+            // 有自己的底色，不压字。收起时露出完整的前几行（最后一行渐隐）。展开、收起都是同一块内容被拉开/收拢，
+            // 中途不换内容（不然收起一点下去就先变成短的，会闪一下）；顶部不动，只有底部伸缩。只有点“展开/收起”才切换
+            val textBlock: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { bottomPad ->
+                SelectionContainer(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = bottomPad)) {
+                    Text(annotated, color = textColor, style = bodyStyle)
+                }
+            }
+            if (!canCollapse) textBlock(10.dp)
+            else {
+                val rowH = 30.dp
+                val collapsedPx = with(density) { (10.dp + rowH).roundToPx() } + probe.getLineBottom(USER_BUBBLE_LINES - 1).roundToInt()
                 Box {
-                    SelectionContainer {
-                        Text(
-                            annotated,
-                            color = textColor,
-                            style = bodyStyle,
-                            maxLines = if (collapsed) USER_BUBBLE_LINES else Int.MAX_VALUE,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
-                        )
-                    }
-                    if (collapsed) {
-                        val lineH = with(density) { (probe.getLineBottom(0) - probe.getLineTop(0)).toDp() }
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(lineH)
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        0f to bubbleBg.copy(alpha = 0f),
-                                        1f to bubbleBg,
-                                    ),
-                                ),
-                        )
-                    }
-                }
-                if (canCollapse) {
-                    val subTint = iconInk()
-                    Row(
-                        Modifier
-                            .align(Alignment.End)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { expanded = !expanded }
-                            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val rowPx = with(density) { rowH.toPx() }
+                    TopAnchored(
+                        expanded,
+                        // 按钮那一行底下的文字不画（不然在气泡圆角边缘会漏出一两个像素）
+                        Modifier.drawWithContent { clipRect(bottom = size.height - rowPx) { this@drawWithContent.drawContent() } },
+                        heightFor = { full -> if (expanded) full else minOf(collapsedPx, full) },
                     ) {
-                        Text(
-                            if (expanded) tr("收起") else tr("展开"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = subTint,
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        Icon(
-                            if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            null,
-                            Modifier.size(16.dp),
-                            tint = subTint,
-                        )
+                        textBlock(rowH)
+                    }
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        val fade by animateFloatAsState(if (expanded) 0f else 1f, tween(200), label = "fade")
+                        if (fade > 0.01f) {
+                            val lineH = with(density) { (probe.getLineBottom(0) - probe.getLineTop(0)).toDp() }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(lineH)
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            0f to bubbleBg.copy(alpha = 0f),
+                                            1f to bubbleBg.copy(alpha = fade),
+                                        ),
+                                    ),
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().height(rowH).background(bubbleBg).padding(end = 10.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val subTint = iconInk()
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { expanded = !expanded }
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (expanded) tr("收起") else tr("展开"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = subTint,
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    null,
+                                    Modifier.size(16.dp),
+                                    tint = subTint,
+                                )
+                            }
+                        }
                     }
                 }
-            } }
+            }
         }
         if (queued) {
             Row(

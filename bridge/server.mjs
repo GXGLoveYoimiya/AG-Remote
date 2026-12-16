@@ -24,7 +24,7 @@ const DATA = join(ROOT, 'data');
 const CONFIG_FILE = join(DATA, 'config.json');
 const DRAFTS_FILE = join(DATA, 'drafts.json');
 const PORT = Number(process.env.AGR_PORT || 5100);
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 let lastAdminDiscover = 0;
 const SVC = '/exa.language_server_pb.LanguageServerService/';
 
@@ -1039,6 +1039,8 @@ const queuedExtrasByConv = new Map();
 // 某一步数据超过 64 MB（比如 agent 用 view_file 读了上传的大视频）时，Antigravity 读步骤会只返回这一步之前的，
 // 从这一步开始读则直接报错，后面的回复就都读不到了
 const STEP_TOO_BIG_RE = /step at offset \d+ larger than \d+ byte limit/;
+/** 遇到过超大步骤的对话 */
+const tooBigConvs = new Set();
 
 /** 读原始步骤；遇到超大的那一步改用精简模式（PROD_UI，不带大块内容）单独读出来，再接着往下读。
  *  total = 对话的总步数（已知时传入）：返回的步骤不够时说明被这种超大步骤截断了，继续往后补。 */
@@ -1051,6 +1053,7 @@ async function rawSteps(id, offset, total = 0) {
       got = (await rpc('GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: next }, 30000)).steps || [];
     } catch (e) {
       if (!STEP_TOO_BIG_RE.test(String(e?.message || ''))) throw e;
+      tooBigConvs.add(id);
       const slim = (await rpc('GetCascadeTrajectorySteps', { cascadeId: id, stepOffset: next, trajectoryVerbosity: 2 }, 30000)
         .catch(() => null))?.steps?.[0];
       if (!slim) break;
@@ -3616,9 +3619,11 @@ async function dl(){
           limit === 0 ? getAgentLiveState(id).catch(() => ({ queued: [], bgTasks: [], planArtifacts: [] })) : Promise.resolve({ queued: [], bgTasks: [], planArtifacts: [] }),
           limit === 0 ? getVoiceChats(id) : Promise.resolve([]),
         ]);
-        // 读到的步数比对话总步数少：中间有超大步骤把结果截断了，按总步数补读
+        // 读到的步数比对话总步数少：中间有超大步骤把结果截断了，按总步数补读。
+        // 运行中的对话总步数常常暂时比读得到的多一步，不每次都补读；它下一次增量读取会正好从超大步骤开始，走报错那条路
         const total = Number(c?.steps) || 0;
-        if (total > offset + steps.length && (limit === 0 || steps.length < limit)) {
+        if (total > offset + steps.length && (limit === 0 || steps.length < limit)
+            && (c?.status === 'idle' || tooBigConvs.has(id))) {
           ({ steps, model } = await getSteps(id, offset, limit, total));
         }
         return send(res, 200, { conversation: c || null, steps, model, queued: live.queued, voiceChats, bgTasks: live.bgTasks, planArtifacts: live.planArtifacts });
