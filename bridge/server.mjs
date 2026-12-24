@@ -24,7 +24,7 @@ const DATA = join(ROOT, 'data');
 const CONFIG_FILE = join(DATA, 'config.json');
 const DRAFTS_FILE = join(DATA, 'drafts.json');
 const PORT = Number(process.env.AGR_PORT || 5100);
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 let lastAdminDiscover = 0;
 const SVC = '/exa.language_server_pb.LanguageServerService/';
 
@@ -448,8 +448,13 @@ function normalizeStep(step, index) {
   if (type === 'user_input') {
     out.kind = 'user';
     out.text = ((p.items || []).map(x => x.text || '').join('') || p.userResponse || '').trim();
-    out.mentions = (p.items || []).map(x => x.item?.plugin).filter(Boolean)
-      .map(pl => ({ name: pl.displayName || pl.name || '', logo: pl.logo || '' }));
+    out.mentions = (p.items || []).map(x => {
+      const pl = x.item?.plugin;
+      if (pl) return { name: pl.displayName || pl.name || '', logo: pl.logo || '' };
+      const f = x.item?.file || x.item?.directory;
+      const path = uriPath(f?.absoluteUri || '').replace(/\\/g, '/').replace(/\/+$/, '');
+      return path ? { name: path.split('/').pop(), logo: '', kind: x.item.file ? 'file' : 'dir' } : null;
+    }).filter(Boolean);
     // 这条消息带的附件（Antigravity 存在 brain/<对话>/.user_uploaded 里），只传路径，图片由手机再单独取
     out.attachments = (p.media || []).filter(m => m.uri).map(m => ({
       name: m.displayName || String(m.uri).split(/[\\/]/).pop(),
@@ -706,6 +711,175 @@ function countDiffLines(diff) {
   }
   return { additions, deletions };
 }
+// ---------------- 完整改动（改前/改后逐行比较） ----------------
+const DIFF_MAX_EDITS = 2000;             // 差异超过这么多行就不再细比，整段按“删旧加新”显示
+const DIFF_MAX_CHARS = 2 * 1024 * 1024;  // 单个文件超过这个大小不比较
+const DIFF_MAX_LINES = 3000;             // 一个文件最多返回这么多行
+
+function splitLines(text) {
+  if (!text) return [];
+  const a = String(text).replace(/\r\n?/g, '\n').split('\n');
+  if (a[a.length - 1] === '') a.pop(); // 末尾换行不算多出一行
+  return a;
+}
+
+/** 逐行比较（Myers 算法），返回 [{ t: ' ' | '+' | '-', s: 行内容 }]。 */
+function lineDiff(a, b) {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const x = a.slice(head, a.length - tail), y = b.slice(head, b.length - tail);
+  const keep = l => ({ t: ' ', s: l });
+  return [...a.slice(0, head).map(keep), ...middleDiff(x, y), ...a.slice(a.length - tail).map(keep)];
+}
+function middleDiff(x, y) {
+  const n = x.length, m = y.length;
+  const whole = () => [...x.map(s => ({ t: '-', s })), ...y.map(s => ({ t: '+', s }))];
+  if (!n || !m) return whole();
+  const max = Math.min(n + m, DIFF_MAX_EDITS), off = max + 1;
+  const v = new Int32Array(2 * max + 3);
+  const trace = [];
+  let found = -1;
+  for (let d = 0; d <= max && found < 0; d++) {
+    trace.push(v.slice(off - d - 1, off + d + 2)); // 只存用得到的那一段，下标 k 对应 k + d + 1
+    for (let k = -d; k <= d; k += 2) {
+      let i = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
+      let j = i - k;
+      while (i < n && j < m && x[i] === y[j]) { i++; j++; }
+      v[off + k] = i;
+      if (i >= n && j >= m) { found = d; break; }
+    }
+  }
+  if (found < 0) return whole();
+  const out = [];
+  let i = n, j = m;
+  for (let d = found; d > 0; d--) {
+    const t = trace[d], at = k => t[k + d + 1], k = i - j;
+    const pk = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1;
+    const pi = at(pk), pj = pi - pk;
+    while (i > pi && j > pj) { out.push({ t: ' ', s: x[--i] }); j--; }
+    if (pk === k + 1) out.push({ t: '+', s: y[--j] });
+    else out.push({ t: '-', s: x[--i] });
+  }
+  while (i > 0 && j > 0) { out.push({ t: ' ', s: x[--i] }); j--; }
+  return out.reverse();
+}
+
+/** 只留改动附近 3 行，拼成一段一段的。 */
+function diffHunks(rows, around = 3) {
+  const near = new Uint8Array(rows.length);
+  rows.forEach((r, i) => {
+    if (r.t !== ' ') for (let k = Math.max(0, i - around); k <= Math.min(rows.length - 1, i + around); k++) near[k] = 1;
+  });
+  const hunks = [];
+  let cur = null, oldNo = 1, newNo = 1, count = 0, truncated = false;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!near[i]) cur = null;
+    else if (count >= DIFF_MAX_LINES) { truncated = true; break; }
+    else {
+      if (!cur) { cur = { oldStart: oldNo, newStart: newNo, lines: [] }; hunks.push(cur); }
+      cur.lines.push(r.t + r.s.slice(0, 2000));
+      count++;
+    }
+    if (r.t !== '+') oldNo++;
+    if (r.t !== '-') newNo++;
+  }
+  return { hunks, truncated };
+}
+
+/** 这个对话改过的文件：不带 path 时只给每个文件的增删行数；带 path 时给那个文件的完整差异。 */
+async function getFileChanges(id, onlyPath = '') {
+  const want = onlyPath.replace(/\\/g, '/').toLowerCase();
+  const r = await rpc('GetTrajectoryFileDiffs', { conversationId: id }, 30000);
+  const files = [];
+  for (const d of r.diffs || []) {
+    const path = uriPath(d.uri || '').replace(/\\/g, '/');
+    if (!path || (want && path.toLowerCase() !== want)) continue;
+    const before = d.originalContent || '', after = d.modifiedContent || '';
+    const slash = path.lastIndexOf('/');
+    const f = { path, name: path.slice(slash + 1), dir: slash > 0 ? path.slice(0, slash) : '', isArtifact: !!d.isArtifactFile,
+      updated: d.lastModifiedAt || '', status: !before && after ? 'added' : before && !after ? 'deleted' : 'modified',
+      additions: 0, deletions: 0 };
+    if (before.length + after.length > DIFF_MAX_CHARS || before.includes('\0') || after.includes('\0')) f.unsupported = true;
+    else {
+      const rows = lineDiff(splitLines(before), splitLines(after));
+      for (const x of rows) { if (x.t === '+') f.additions++; else if (x.t === '-') f.deletions++; }
+      if (want) Object.assign(f, diffHunks(rows));
+    }
+    files.push(f);
+  }
+  return files.sort((a, b) => b.updated.localeCompare(a.updated));
+}
+
+// ---------------- @ 提及文件 ----------------
+/** 输入的是盘符路径（D:/xx/yy）：列出那一级里名字对得上的文件和文件夹。 */
+function browsePath(q) {
+  const p = q.replace(/\\/g, '/');
+  const cut = p.lastIndexOf('/') + 1;
+  const dir = p.slice(0, cut), part = p.slice(cut).toLowerCase();
+  let items = [];
+  try { items = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return items.filter(x => x.name.toLowerCase().includes(part))
+    .sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name))
+    .slice(0, 30)
+    .map(x => ({ path: dir + x.name, name: x.name, dir: dir.replace(/(?<!:)\/$/, ''), isDir: x.isDirectory() }));
+}
+
+/** 最近几个对话改过的文件（没有绑定任何文件夹时用来搜），记 30 秒，免得每打一个字都重读。 */
+let recentFiles = { at: 0, list: [] };
+async function recentChangedFiles() {
+  if (Date.now() - recentFiles.at < 30000) return recentFiles.list;
+  const ids = (await listConversations()).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 8).map(c => c.id);
+  const rs = await Promise.all(ids.map(id => rpc('GetTrajectoryFileDiffs', { conversationId: id }, 10000).catch(() => ({}))));
+  const list = [...new Set(rs.flatMap(r => (r.diffs || []).filter(d => d.modifiedContent && !d.isArtifactFile).map(d => uriPath(d.uri || '').replace(/\\/g, '/'))))]
+    .filter(p => p && !/\/\.gemini\/[^/]+\/brain\//i.test(p)); // 对话自己的临时脚本不算
+  recentFiles = { at: Date.now(), list };
+  return list;
+}
+
+/** 在对话（或新对话所选项目）的文件夹里按名字搜文件；没有就搜所有项目的，都没绑定文件夹时搜最近改过的文件。再加上这个对话改过的文件。 */
+async function searchFiles(query, cid, projectId) {
+  const q = query.trim();
+  if (/^[A-Za-z]:[\\/]/.test(q)) return browsePath(q);
+  const meta = cid ? await getConversationMeta(cid).catch(() => null) : null;
+  const projects = (await listProjects().catch(() => [])).filter(p => !p.sidecar);
+  const pid = projectId || meta?.projectId || '';
+  let folders = projects.filter(p => p.id === pid || (cid && p.conversations.includes(cid))).flatMap(p => p.folders);
+  if (meta?.workspace) folders.push(meta.workspace);
+  if (!folders.length) folders = projects.flatMap(p => p.folders);
+  folders = [...new Map(folders.map(f => f.replace(/\\/g, '/').replace(/\/+$/, '')).map(f => [f.toLowerCase(), f])).values()].slice(0, 8);
+
+  const out = new Map();
+  const add = (path, dir, isDir) => {
+    const key = path.toLowerCase();
+    if (path && !out.has(key)) out.set(key, { path, name: path.split('/').pop(), dir, isDir });
+  };
+  if (cid) {
+    const r = await rpc('GetTrajectoryFileDiffs', { conversationId: cid }, 10000).catch(() => ({}));
+    for (const d of r.diffs || []) {
+      const p = uriPath(d.uri || '').replace(/\\/g, '/');
+      if (d.modifiedContent && p.split('/').pop().toLowerCase().includes(q.toLowerCase())) add(p, p.slice(0, p.lastIndexOf('/')), false);
+      if (out.size >= 10) break;
+    }
+  }
+  if (!folders.length) {
+    for (const p of await recentChangedFiles().catch(() => [])) {
+      if (p.split('/').pop().toLowerCase().includes(q.toLowerCase()) && existsSync(p)) add(p, p.slice(0, p.lastIndexOf('/')), false);
+      if (out.size >= 20) break;
+    }
+  }
+  const found = await Promise.all(folders.map(f =>
+    rpc('SearchFiles', { query: q, workspaceUri: toFileUri(f), maxResults: 20, includeDirectories: true }, 10000).catch(() => ({}))));
+  for (const r of found) for (const x of r.results || []) {
+    const p = uriPath(x.absoluteUri || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const rel = String(Object.values(x.workspaceUrisToRelativePaths || {})[0] || '').replace(/\\/g, '/');
+    add(p, rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '', x.numFiles !== undefined);
+  }
+  return [...out.values()].slice(0, 30);
+}
+
 function findDeep(o, re, depth = 0) {
   if (!o || typeof o !== 'object' || depth > 4) return '';
   for (const [k, v] of Object.entries(o)) {
@@ -1604,7 +1778,9 @@ async function mentionItems(mentions) {
   for (const m of mentions.slice(0, 10)) {
     const key = String(m.key || '');
     if (!key) continue;
-    if ((m.kind || 'plugin') === 'plugin') {
+    if (m.kind === 'file' || m.kind === 'dir') {
+      out.push({ item: { [m.kind === 'file' ? 'file' : 'directory']: { absoluteUri: toFileUri(key) } } });
+    } else if ((m.kind || 'plugin') === 'plugin') {
       const dir = plugins[key]?.installDir || join(process.env.USERPROFILE || '', '.gemini', 'config', 'plugins', key);
       let manifest = {};
       try { manifest = JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')); } catch {}
@@ -3600,6 +3776,11 @@ async function dl(){
       const last = String(url.searchParams.get('last') || '');
       return send(res, 200, await sendAntigravityInput({ action: 'cursor', text: last }));
     }
+    if (path === '/api/files/search' && req.method === 'GET') {
+      const cid = String(url.searchParams.get('cid') || '');
+      return send(res, 200, { files: await searchFiles(String(url.searchParams.get('q') || '').slice(0, 200),
+        /^[0-9a-f-]{36}$/.test(cid) ? cid : '', String(url.searchParams.get('project') || '')) });
+    }
     if (path === '/api/conversations' && req.method === 'POST') {
       const b = await readBody(req, 2 * 1024 * 1024 * 1024);
       if (!String(b.text || '').trim() && !(Array.isArray(b.attachments) && b.attachments.length)) return send(res, 400, { error: '内容为空' });
@@ -3627,6 +3808,9 @@ async function dl(){
           ({ steps, model } = await getSteps(id, offset, limit, total));
         }
         return send(res, 200, { conversation: c || null, steps, model, queued: live.queued, voiceChats, bgTasks: live.bgTasks, planArtifacts: live.planArtifacts });
+      }
+      if (action === 'diffs' && req.method === 'GET') {
+        return send(res, 200, { files: await getFileChanges(id, String(url.searchParams.get('path') || '')) });
       }
       if (action === 'overview' && req.method === 'GET') {
         return send(res, 200, await getOverview(id));
@@ -4110,6 +4294,14 @@ watchJetbox();
 // 端口被占（通常是已经有一个 AG Remote 在跑）：退出码 3，守护脚本看到 3 就不再反复重启
 server.on('error', e => {
   if (e.code === 'EADDRINUSE') { log(`端口 ${PORT} 已被占用，可能已经有一个 AG Remote 在运行，本次退出`); process.exit(3); }
+  if (e.code === 'EACCES') {
+    // Windows 的 WinNAT/Hyper-V 开机时会随机保留一段端口，正好盖住本端口时监听会被拒绝；
+    // 进程不退出（避免守护脚本 3 秒一次刷日志），每 30 秒重试，保留解除后自动恢复
+    if (!listenRetrying) log(`端口 ${PORT} 被 Windows 保留（可用 netsh interface ipv4 show excludedportrange protocol=tcp 查看），每 30 秒重试一次`);
+    listenRetrying = true;
+    setTimeout(startListen, 30 * 1000);
+    return;
+  }
   throw e;
 });
 process.on('uncaughtException', e => log('未处理的异常（已忽略，服务继续运行）：', e?.stack || e));
@@ -4129,8 +4321,12 @@ setInterval(() => {
 }, 10 * 60 * 1000).unref();
 
 server.requestTimeout = 0; // 允许大文件流式上传长时间运行而不被 5 分钟默认超时掐断
-server.listen(PORT, '0.0.0.0', () => {
+let listenRetrying = false;
+function startListen() { server.listen(PORT, '0.0.0.0'); }
+server.on('listening', () => {
+  listenRetrying = false;
   log(`AG Remote 已启动，端口 ${PORT}`);
   log(`配对码：${config.pairCode}（也写在 data\\pairing-code.txt）`);
   log(`配对页（只能在这台电脑上打开）：http://127.0.0.1:${PORT}/pair`);
 });
+startListen();

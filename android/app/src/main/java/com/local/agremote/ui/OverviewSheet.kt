@@ -243,12 +243,12 @@ fun OverviewSheet(
                     }
 
                     CardGroup {
-                        ListRow("Review", Icons.Rounded.Difference, value = reviewCount.takeIf { it > 0 }?.toString()) {
+                        ListRow(tr("审查"), Icons.Rounded.Difference, value = reviewCount.takeIf { it > 0 }?.toString()) {
                             backToAllTasks = false
                             detail = OverviewDetail.Review
                         }
                         CardDivider()
-                        ListRow("Files", Icons.Rounded.Description, value = ov.artifacts.size.takeIf { it > 0 }?.toString()) {
+                        ListRow(tr("文件"), Icons.Rounded.Description, value = ov.artifacts.size.takeIf { it > 0 }?.toString()) {
                             backToAllTasks = false
                             detail = OverviewDetail.Files
                         }
@@ -381,79 +381,10 @@ private fun OverviewDetailContent(
         }
             when (detail) {
                 OverviewDetail.Review -> {
-                    val stepDiffs = remember(chat.steps) {
-                        val map = HashMap<String, Pair<String, String>>() // pathLower -> (sub, diff)
-                        chat.steps.filter { it.kind == "file" && it.text.isNotBlank() }.forEach { s ->
-                            val k = s.text.replace('\\', '/').lowercase()
-                            val prev = map[k]
-                            map[k] = (s.sub.ifBlank { prev?.first ?: "" }) to (s.detail.ifBlank { prev?.second ?: "" })
-                        }
-                        map
-                    }
-                    val list = remember(ov.fileDiffs, chat.steps) {
-                        if (ov.fileDiffs.isNotEmpty()) ov.fileDiffs
-                        else chat.steps.filter { it.kind == "file" && it.text.isNotBlank() }
-                            .map { it.text.replace('\\', '/') }.distinct().reversed()
-                            .map { p -> com.local.agremote.FileDiffItem(p, p.substringAfterLast('/'), p.substringBeforeLast('/', ""), false, "") }
-                    }
-                    if (list.isEmpty()) {
-                        EmptyBox(tr("本次对话还没有修改文件"))
-                    } else {
-                        LazyColumn(
-                            Modifier.weight(1f).noSheetOverscroll(),
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            items(list, key = { it.path }) { f ->
-                                val open = expandedFiles[f.path] == true
-                                val (sub, diff) = stepDiffs[f.path.lowercase()] ?: ("" to "")
-                                Surface(shape = RoundedCornerShape(20.dp), color = sheetCardColor(), modifier = Modifier.fillMaxWidth()) {
-                                    Column {
-                                        Row(
-                                            Modifier.fillMaxWidth().clickable { expandedFiles[f.path] = !open }.padding(14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(Icons.Rounded.Code, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Spacer(Modifier.width(12.dp))
-                                            Column(Modifier.weight(1f)) {
-                                                Text(f.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(
-                                                    listOfNotNull(sub.takeIf { it.isNotBlank() }, f.dir.takeIf { it.isNotBlank() }).joinToString(" · "),
-                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        if (open) {
-                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.End) {
-                                                TextButton(onClick = {
-                                                    vm.openPreview(vm.previewOf(StepAttachment(f.name, Attachments.mimeOf(f.name), f.path)))
-                                                }) { Text(tr("查看完整文件")) }
-                                            }
-                                            if (diff.isNotBlank()) {
-                                                Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                                                    Column {
-                                                        diff.lines().take(100).forEach { line ->
-                                                            val c = when {
-                                                                line.startsWith("+") -> Green
-                                                                line.startsWith("-") -> MaterialTheme.colorScheme.error
-                                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                            }
-                                                            Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp, color = c)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    val stepReview: @Composable () -> Unit = { StepReview(vm, chat, ov, expandedFiles, Modifier.weight(1f)) }
+                    if (vm.prefs.fullDiff) FullReview(vm, chatId, ov.fileDiffs, Modifier.weight(1f),
+                        empty = { EmptyBox(tr("本次对话还没有修改文件")) }, fallback = stepReview)
+                    else stepReview()
                 }
 
                 OverviewDetail.Files -> {
@@ -657,5 +588,84 @@ private fun OverviewDetailContent(
 private fun EmptyBox(msg: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
         Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 审查页（按步骤）：每个文件显示最后一次改动的片段。 */
+@Composable
+private fun StepReview(vm: AppViewModel, chat: com.local.agremote.ChatState, ov: com.local.agremote.OverviewData,
+                       expandedFiles: MutableMap<String, Boolean>, modifier: Modifier) {
+    val stepDiffs = remember(chat.steps) {
+        val map = HashMap<String, Pair<String, String>>() // pathLower -> (sub, diff)
+        chat.steps.filter { it.kind == "file" && it.text.isNotBlank() }.forEach { s ->
+            val k = s.text.replace('\\', '/').lowercase()
+            val prev = map[k]
+            map[k] = (s.sub.ifBlank { prev?.first ?: "" }) to (s.detail.ifBlank { prev?.second ?: "" })
+        }
+        map
+    }
+    val list = remember(ov.fileDiffs, chat.steps) {
+        if (ov.fileDiffs.isNotEmpty()) ov.fileDiffs
+        else chat.steps.filter { it.kind == "file" && it.text.isNotBlank() }
+            .map { it.text.replace('\\', '/') }.distinct().reversed()
+            .map { p -> com.local.agremote.FileDiffItem(p, p.substringAfterLast('/'), p.substringBeforeLast('/', ""), false, "") }
+    }
+    if (list.isEmpty()) {
+        EmptyBox(tr("本次对话还没有修改文件"))
+    } else {
+        LazyColumn(
+            modifier.noSheetOverscroll(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(list, key = { it.path }) { f ->
+                val open = expandedFiles[f.path] == true
+                val (sub, diff) = stepDiffs[f.path.lowercase()] ?: ("" to "")
+                Surface(shape = RoundedCornerShape(20.dp), color = sheetCardColor(), modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { expandedFiles[f.path] = !open }.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Code, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(sub.takeIf { it.isNotBlank() }, f.dir.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (open) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = {
+                                    vm.openPreview(vm.previewOf(StepAttachment(f.name, Attachments.mimeOf(f.name), f.path)))
+                                }) { Text(tr("查看完整文件")) }
+                            }
+                            if (diff.isNotBlank()) {
+                                Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                                    Column {
+                                        diff.lines().take(100).forEach { line ->
+                                            val c = when {
+                                                line.startsWith("+") -> Green
+                                                line.startsWith("-") -> MaterialTheme.colorScheme.error
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                            Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp, color = c)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

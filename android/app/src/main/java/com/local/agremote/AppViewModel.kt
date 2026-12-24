@@ -401,6 +401,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _overviewLoading.value = false
         }
     }
+    /** 读失败（比如电脑端还是旧版本）返回 null。 */
+    suspend fun fileChanges(id: String, path: String = ""): List<FileChange>? = runCatching { api.fileChanges(id, path) }.getOrNull()
+    suspend fun searchFiles(query: String): List<FileHit> =
+        runCatching { api.searchFiles(query, _chat.value.id.orEmpty(), if (_chat.value.id == null) newChatProject else "") }.getOrDefault(emptyList())
     suspend fun loadTaskLog(cid: String, taskId: String): String =
         runCatching { api.taskLog(cid, taskId) }.getOrElse { "读取日志失败：" + err(it) }
 
@@ -1933,7 +1937,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val scs = _slashChips.value
         _slashChips.value = emptyList()
         val fullText = if (scs.isEmpty()) text else (scs.joinToString(" ") + if (text.isNotBlank()) " $text" else "")
-        val shownMs = ms.map { Mention(it.name, it.logo) }
+        val shownMs = ms.map { Mention(it.name, it.logo, it.kind) }
         // 先把消息显示出来，下面接“正在运行”
         val shown = fullText
         _chat.value = cur.copy(pending = shown, pendingFiles = files, pendingMentions = shownMs,

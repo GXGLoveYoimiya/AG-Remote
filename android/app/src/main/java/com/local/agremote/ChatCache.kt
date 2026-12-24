@@ -107,7 +107,7 @@ class ChatCache(ctx: Context) {
         }
         if (s.mentions.isNotEmpty()) {
             val ma = JSONArray()
-            s.mentions.forEach { m -> ma.put(JSONObject().put("name", m.name).put("logo", m.logo)) }
+            s.mentions.forEach { m -> ma.put(JSONObject().put("name", m.name).put("logo", m.logo).put("kind", m.kind)) }
             o.put("mentions", ma)
         }
         if (s.startTime.isNotBlank()) o.put("startTime", s.startTime)

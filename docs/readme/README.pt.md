@@ -8,6 +8,8 @@
 
 > Projeto não oficial, sem vínculo com o Google. Ele se comunica com a interface interna local oferecida pelo Antigravity, que pode exigir adaptações após atualizações do Antigravity. Este projeto destina-se exclusivamente ao controle remoto pessoal de uma cópia oficial do Antigravity instalada no seu próprio PC em uma rede privada; não oferece suporte nem permite proxy reverso de API, compartilhamento de conta entre várias pessoas ou qualquer uso comercial.
 
+> **Status de manutenção:** o Google agora oferece um app móvel oficial do Antigravity, então este projeto pode não receber mais atualizações e deixar de ser mantido a qualquer momento. Se uma atualização do Antigravity quebrar a compatibilidade, ela pode não ser corrigida.
+
 ## Capturas de tela
 
 **Conversa**
@@ -68,9 +70,10 @@ Celular e PC se conectam via [Tailscale](https://tailscale.com/), sem passar por
 - **Reverter**: desfaça sua própria mensagem, podendo reverter também as alterações de arquivos.
 - **Pergunta paralela**: faça outra pergunta usando o contexto da conversa atual, sem interromper o chat principal.
 - **Subagentes**: acompanhe pela Visão geral, abra como uma conversa completa ou pare um de cada vez ou todos juntos.
+- **Revisão**: veja linha a linha, antes e depois, cada arquivo alterado na conversa (ative "Mostrar alterações completas" nas configurações).
 
 ### Entrada
-- Câmera, fotos e anexos de arquivos; menção a plugins com `@`.
+- Câmera, fotos e anexos de arquivos; menção a plugins com `@`; com "Mencionar arquivos com @" ativado nas configurações, também dá para buscar e mencionar arquivos do PC, ou digitar um caminho para navegar pelas pastas.
 - Menu de barra `/`: comandos nativos do Antigravity (como `/plan` e `/goal`), além das habilidades e regras sincronizadas com Customizations do PC, com o ícone de cada plugin.
 - Entrada por voz (usando o reconhecimento de voz do próprio Antigravity) e **conversas por voz em tempo real** com o Antigravity.
 - Mensagens enviadas enquanto o agent está rodando entram na fila e são enviadas assim que a rodada atual termina.
@@ -97,7 +100,8 @@ Celular e PC se conectam via [Tailscale](https://tailscale.com/), sem passar por
 - Veja o navegador do Antigravity no PC em fluxo contínuo de vídeo, com quatro níveis de qualidade e controle por mouse virtual.
 
 ### Outros
-- **Notificações**: avisos quando o agent termina ou precisa da sua confirmação, ativáveis separadamente.
+- **Notificações**: avisos quando o agent termina ou precisa da sua confirmação, ativáveis separadamente. Dá para responder direto na notificação e ocultar o conteúdo na tela de bloqueio.
+- **Bloqueio do app**: após 1 minuto fora, abrir o app pede a digital ou o bloqueio de tela.
 - **Aparência**: visual padrão estilo Claude, além de Material You e Miuix; cor de destaque personalizada e importação de fontes.
 - **Atualização automática**: o app verifica novas versões ao abrir e instala em um toque; o serviço no PC pode ser atualizado em um clique pela página de pareamento.
 - **11 idiomas**: 简体中文, 繁體中文（台灣）, 繁體中文（香港）, 日本語, English, 한국어, Español, Français, Deutsch, Русский, Português.

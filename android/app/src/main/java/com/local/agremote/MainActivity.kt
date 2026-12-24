@@ -93,8 +93,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); AppState.foreground = true; vm.start(); WatchService.start(this) }
-    override fun onStop() { super.onStop(); AppState.foreground = false; vm.stop() }
+    override fun onStart() {
+        super.onStart(); AppState.foreground = true; vm.start(); WatchService.start(this)
+        if (AppLock.check(this, vm.prefs)) { window.decorView.alpha = 0f; LockActivity.show(this) } // 先藏起来，免得闪一下内容
+        else AppLock.onEnter()
+    }
+    override fun onResume() {
+        super.onResume()
+        if (!AppLock.check(this, vm.prefs)) window.decorView.alpha = 1f
+    }
+    override fun onPause() {
+        super.onPause()
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!vm.prefs.appLock) // 开了应用锁，最近任务里不显示画面
+    }
+    override fun onStop() { super.onStop(); AppState.foreground = false; AppLock.onLeave(); vm.stop() }
 
     /** 点通知打开对应的对话，或处理系统分享进来的文件与文字。 */
     private fun handleIntent(i: Intent?) {

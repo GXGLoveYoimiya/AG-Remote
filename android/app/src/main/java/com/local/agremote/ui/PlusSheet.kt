@@ -1,6 +1,8 @@
 package com.local.agremote.ui
 
 import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Groups
@@ -380,14 +382,14 @@ private fun ConnectorLogo(vm: AppViewModel, url: String) {
 
 /** @ 的连接器小标签：图标 + 名字，可选关闭按钮。输入框上方和已发消息里都用它。 */
 @Composable
-fun MentionChip(vm: AppViewModel, name: String, logo: String, onRemove: (() -> Unit)? = null) {
+fun MentionChip(vm: AppViewModel, name: String, logo: String, kind: String = "", onRemove: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(50)) {
         Row(Modifier.padding(start = 8.dp, end = if (onRemove == null) 12.dp else 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, logo) { value = if (logo.isBlank()) null else vm.logoBitmap(logo) }
             val b = bmp
             if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), null, Modifier.size(18.dp))
-            else Icon(Icons.Rounded.Extension, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            else Icon(namedIcon(kind) ?: Icons.Rounded.Extension, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
             Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
@@ -450,6 +452,8 @@ fun CustomIcon(vm: AppViewModel, logo: String, icon: String, rule: Boolean, size
 /** 内置技能的图标名（Material Symbols 名字）→ 对应图标 */
 fun namedIcon(name: String): ImageVector? = when (name) {
     "schedule" -> Icons.Rounded.Schedule
+    "file" -> Icons.Rounded.Description
+    "dir" -> Icons.Rounded.Folder
     "handyman" -> Icons.Rounded.Handyman
     "hub" -> Icons.Rounded.Hub
     // Antigravity 自带的斜杠指令：按指令意思配图标

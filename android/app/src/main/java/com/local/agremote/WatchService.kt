@@ -7,11 +7,14 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +56,7 @@ class WatchService : Service() {
             .setOngoing(true)
             .setContentIntent(openApp(this, null, 0))
             .build()
+        ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID_SERVICE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         else startForeground(ID_SERVICE, n)
     }
@@ -65,6 +69,7 @@ class WatchService : Service() {
             loop?.cancel(); loop = null
         }
         if (loop?.isActive != true) loop = scope.launch { run() }
+        if (intent?.action == ACTION_REPLY) handleReply(intent)
         return START_STICKY
     }
 
@@ -72,6 +77,7 @@ class WatchService : Service() {
 
     override fun onDestroy() {
         runCatching { current?.cancel() } // 正在等电脑推送的连接也要断开，不然线程一直挂着
+        runCatching { unregisterReceiver(unlockReceiver) }
         scope.cancel()
         super.onDestroy()
     }
@@ -127,20 +133,87 @@ class WatchService : Service() {
     private fun notifyConv(c: Conversation, text: String, important: Boolean) {
         if (AppState.foreground) return // App 在前台就不打扰
         if (if (important) !prefs.notifyWaiting else !prefs.notifyDone) return // 设置里关掉了这一类
-        val id = c.id.hashCode()
         val appName = getString(R.string.app_name)
-        val title = if (c.title.isNotBlank()) "$appName · ${c.title}" else appName
-        val n = NotificationCompat.Builder(this, if (important) CH_WAITING else CH_DONE)
+        post(Note(c.id, if (c.title.isNotBlank()) "$appName · ${c.title}" else appName, text, important, c.steps))
+    }
+
+    /** 一条对话通知的内容。 */
+    private data class Note(val conv: String, val title: String, val text: String, val important: Boolean, val steps: Int)
+
+    /** 锁屏时隐去了内容的通知，解锁后换回完整内容。 */
+    private val hidden = java.util.concurrent.ConcurrentHashMap<Int, Note>()
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            val active = runCatching { getSystemService(NotificationManager::class.java).activeNotifications.map { it.id }.toSet() }.getOrDefault(emptySet())
+            val notes = hidden.values.toList()
+            hidden.clear()
+            notes.filter { it.conv.hashCode() in active }.forEach { post(it, silent = true) } // 已经划掉的不再弹
+        }
+    }
+
+    private fun post(note: Note, silent: Boolean = false) {
+        val id = note.conv.hashCode()
+        val hide = prefs.notifyPrivate && getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        if (hide) hidden[id] = note else hidden.remove(id)
+        runCatching { NotificationManagerCompat.from(this).notify(id, build(note, hide, silent)) }
+    }
+
+    private fun build(note: Note, hide: Boolean, silent: Boolean): android.app.Notification {
+        val id = note.conv.hashCode()
+        val t = com.local.agremote.ui.I18n
+        val title = if (hide) getString(R.string.app_name) else note.title
+        val text = if (hide) t.t(if (note.important) "需要你确认，点开处理" else "有新回复") else note.text
+        val b = NotificationCompat.Builder(this, if (note.important) CH_WAITING else CH_DONE)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(if (important) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(if (important) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(if (note.important) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(if (note.important) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
-            .setContentIntent(openApp(this, c.id, id))
-            .build()
-        runCatching { NotificationManagerCompat.from(this).notify(id, n) }
+            .setOnlyAlertOnce(silent)
+            .setContentIntent(openApp(this, note.conv, id))
+        // 解锁时弹出、之后才锁屏的通知：由系统换成这份隐去内容的版本
+        if (prefs.notifyPrivate && !hide) b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(build(note, hide = true, silent = true))
+        if (prefs.notifyReply && !note.important && !hide) {
+            val i = Intent(this, WatchService::class.java).setAction(ACTION_REPLY)
+                .putExtra(EXTRA_CONV, note.conv).putExtra(EXTRA_TITLE, note.title).putExtra(EXTRA_STEPS, note.steps).putExtra(EXTRA_HOST, hostKey())
+            val pi = PendingIntent.getForegroundService(this, id, i, PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)) // 系统要往里面填回复内容，必须可变
+            b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_stat, t.t("回复"), pi)
+                .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(t.t("回复")).build())
+                .setAuthenticationRequired(true) // 锁屏上要先解锁才能回复
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .build())
+        }
+        return b.build()
+    }
+
+    private fun hostKey() = "${prefs.host}:${prefs.port}"
+
+    /** 通知上输入的回复：发到原来的对话，发出去后收起通知；没发出去就把原文留在通知里。 */
+    private fun handleReply(intent: Intent) {
+        val conv = intent.getStringExtra(EXTRA_CONV) ?: return
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim().orEmpty()
+        val steps = intent.getIntExtra(EXTRA_STEPS, 0)
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
+        val sameHost = intent.getStringExtra(EXTRA_HOST) == hostKey() // 之后换了连接的电脑，就不能发到新电脑上
+        val t = com.local.agremote.ui.I18n
+        if (text.isBlank()) { post(Note(conv, title, t.t("点开查看结果"), false, steps), silent = true); return }
+        post(Note(conv, title, t.t("正在发送…"), false, steps), silent = true)
+        scope.launch {
+            val ok = sameHost && runCatching {
+                // 模型和在 App 里发一样：手机上单独选过的优先，否则沿用这个对话上次用的
+                val saved = runCatching { JSONObject(prefs.convModelsJson).optJSONObject(conv) }.getOrNull()
+                val model = saved?.optString("model").orEmpty()
+                    .ifBlank { runCatching { api.conversation(conv, (steps - 40).coerceAtLeast(0)).model }.getOrDefault("") }
+                    .ifBlank { prefs.model }
+                api.send(conv, text, model, orchestratorModel = saved?.optString("orchestratorModel").orEmpty(),
+                    orchestratorExecutorModel = saved?.optString("orchestratorExecutorModel").orEmpty())
+            }.isSuccess
+            if (ok) { hidden.remove(conv.hashCode()); NotificationManagerCompat.from(this@WatchService).cancel(conv.hashCode()) }
+            else post(Note(conv, title, t.t("回复没有发出去") + "\n" + text, false, steps)) // 这条要响，免得以为发出去了
+        }
     }
 
     companion object {
@@ -149,6 +222,11 @@ class WatchService : Service() {
         const val CH_WAITING = "waiting"
         const val ID_SERVICE = 1
         const val EXTRA_CONV = "conv"
+        private const val ACTION_REPLY = "com.local.agremote.REPLY"
+        private const val KEY_REPLY = "reply"
+        private const val EXTRA_TITLE = "title"
+        private const val EXTRA_STEPS = "steps"
+        private const val EXTRA_HOST = "host"
 
         fun ensureChannels(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -161,7 +239,7 @@ class WatchService : Service() {
         }
 
         fun openApp(ctx: Context, convId: String?, req: Int): PendingIntent {
-            val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             if (convId != null) i.putExtra(EXTRA_CONV, convId)
             return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }

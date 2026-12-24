@@ -8,6 +8,8 @@
 
 > Projet non officiel, sans lien avec Google. Il s'appuie sur l'API locale interne fournie par Antigravity, qui peut nécessiter des adaptations après une mise à jour d'Antigravity. Ce projet est uniquement destiné au contrôle à distance personnel d'une installation officielle d'Antigravity sur votre propre PC via un réseau privé ; il ne prend pas en charge et n'autorise pas le proxy inverse d'API, le partage de compte ou tout usage commercial.
 
+> **État de la maintenance :** Google propose désormais une application mobile officielle d’Antigravity ; ce projet pourrait donc ne plus être mis à jour et cesser d’être maintenu à tout moment. Si une mise à jour d’Antigravity casse la compatibilité, elle ne sera pas forcément corrigée.
+
 ## Captures d'écran
 
 **Discussion**
@@ -68,9 +70,10 @@ Le téléphone et le PC communiquent via [Tailscale](https://tailscale.com/), sa
 - **Rétablir** : retirez votre propre message, avec la possibilité d'annuler aussi les modifications de fichiers.
 - **Question annexe** : posez une question en parallèle avec le contexte de la discussion en cours, sans interrompre le fil principal.
 - **Sous-agents** : consultez-les dans l'aperçu, ouvrez-en un en discussion complète, ou arrêtez-les un par un ou tous ensemble.
+- **Revue** : consultez ligne par ligne, avant et après, chaque fichier modifié par la discussion (activez « Afficher toutes les modifications » dans les réglages).
 
 ### Saisie
-- Appareil photo, photos et pièces jointes ; mentionnez des plugins avec `@`.
+- Appareil photo, photos et pièces jointes ; mentionnez des plugins avec `@` ; avec « Mentionner des fichiers avec @ » activé dans les réglages, vous pouvez aussi rechercher et mentionner des fichiers du PC, ou saisir un chemin pour parcourir les dossiers.
 - Menu slash `/` : commandes intégrées d'Antigravity (comme `/plan` et `/goal`), ainsi que les compétences et règles synchronisées avec Customizations sur PC, avec l'icône de leur plugin.
 - Saisie vocale (via la reconnaissance vocale d'Antigravity) et **appels vocaux en direct** avec Antigravity.
 - Les messages envoyés pendant que l'agent travaille sont mis en file d'attente et transmis dès la fin du tour en cours.
@@ -97,7 +100,8 @@ Le téléphone et le PC communiquent via [Tailscale](https://tailscale.com/), sa
 - Affichez le navigateur d'Antigravity sur PC en flux vidéo continu, avec quatre niveaux de qualité et une souris virtuelle pour le contrôler.
 
 ### Autres
-- **Notifications** : alertes lorsque l'agent a terminé ou attend votre approbation, configurables séparément.
+- **Notifications** : alertes lorsque l'agent a terminé ou attend votre approbation, configurables séparément. Vous pouvez répondre directement depuis la notification et masquer le contenu sur l’écran verrouillé.
+- **Verrouillage de l’appli** : après 1 minute d’absence, l’ouverture demande l’empreinte ou le verrouillage de l’écran.
 - **Apparence** : style Claude par défaut, ou Material You et Miuix ; couleur d'accentuation personnalisée et import de polices.
 - **Mises à jour automatiques** : l'app vérifie les nouvelles versions au lancement et les installe d'un geste ; le service PC se met à jour en un clic depuis la page d'association.
 - **11 langues** : 简体中文, 繁體中文（台灣）, 繁體中文（香港）, 日本語, English, 한국어, Español, Français, Deutsch, Русский, Português.

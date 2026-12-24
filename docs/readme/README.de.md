@@ -8,6 +8,8 @@
 
 > Inoffizielles Projekt, nicht mit Google verbunden. Es nutzt die lokale, interne Schnittstelle von Antigravity, weshalb nach Antigravity-Updates Anpassungen nötig sein können. Dieses Projekt dient ausschließlich der persönlichen Fernsteuerung einer regulär auf deinem eigenen PC installierten Antigravity-Instanz über ein privates Netzwerk – API-Reverse-Proxying, Account-Sharing oder jegliche kommerzielle Nutzung werden weder unterstützt noch erlaubt.
 
+> **Wartungsstatus:** Google bietet inzwischen eine offizielle Antigravity-App für Mobilgeräte an. Dieses Projekt erhält daher möglicherweise keine Updates mehr und kann jederzeit eingestellt werden. Bricht ein Antigravity-Update die Kompatibilität, wird das nicht unbedingt behoben.
+
 ## Screenshots
 
 **Chat**
@@ -68,9 +70,10 @@ Handy und PC verbinden sich direkt über [Tailscale](https://tailscale.com/), oh
 - **Zurücksetzen**: Eigene Nachrichten zurückziehen und auf Wunsch auch die Dateiänderungen rückgängig machen.
 - **Nebenfrage**: Mit dem aktuellen Chat als Kontext eine Frage nebenbei stellen, ohne den Hauptchat zu unterbrechen.
 - **Subagenten**: In der Übersicht ansehen, als vollständigen Chat öffnen oder einzeln bzw. alle auf einmal stoppen.
+- **Prüfen**: Jede im Chat geänderte Datei zeilenweise vorher und nachher ansehen („Vollständige Änderungen anzeigen“ in den Einstellungen einschalten).
 
 ### Eingabe
-- Kamera, Fotos und Dateien anhängen; Plugins mit `@` erwähnen.
+- Kamera, Fotos und Dateien anhängen; Plugins mit `@` erwähnen; mit „Dateien mit @ erwähnen“ in den Einstellungen lassen sich auch Dateien auf dem PC suchen und erwähnen oder per Pfadeingabe Ordner für Ordner durchsuchen.
 - `/` Slash-Menü: Integrierte Befehle von Antigravity (wie `/plan` und `/goal`) sowie Skills und Regeln passend zu Customizations auf dem PC, jeweils mit Plugin-Icon.
 - Spracheingabe (mit der Spracherkennung von Antigravity) und **Live-Sprachgespräche** mit Antigravity.
 - Nachrichten, die während eines laufenden Durchgangs gesendet werden, landen in der Warteschlange und gehen direkt danach raus.
@@ -97,7 +100,8 @@ Handy und PC verbinden sich direkt über [Tailscale](https://tailscale.com/), oh
 - Den Browser von Antigravity am PC als fortlaufenden Videostream in vier Qualitätsstufen ansehen und per virtueller Maus steuern.
 
 ### Weitere Funktionen
-- **Benachrichtigungen**: Push-Hinweise, wenn der Agent fertig ist oder deine Bestätigung benötigt, einzeln umschaltbar.
+- **Benachrichtigungen**: Push-Hinweise, wenn der Agent fertig ist oder deine Bestätigung benötigt, einzeln umschaltbar. Antworten direkt aus der Benachrichtigung und Inhalte auf dem Sperrbildschirm ausblenden.
+- **App-Sperre**: Nach 1 Minute Abwesenheit verlangt die App beim Öffnen Fingerabdruck oder Displaysperre.
 - **Darstellung**: Standardmäßig im Claude-Stil, alternativ Material You oder Miuix; eigene Akzentfarbe und Schriftarten-Import.
 - **Auto-Update**: Die App prüft beim Start auf neue Versionen und installiert sie mit einem Tipp; der PC-Dienst aktualisiert sich per Klick auf der Kopplungsseite.
 - **11 Sprachen**: 简体中文, 繁體中文（台灣）, 繁體中文（香港）, 日本語, English, 한국어, Español, Français, Deutsch, Русский, Português.

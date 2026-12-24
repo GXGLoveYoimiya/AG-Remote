@@ -1314,7 +1314,7 @@ private fun UserBubble(vm: AppViewModel, text: String, remote: List<com.local.ag
         if (mentions.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.widthIn(max = 320.dp).padding(bottom = 6.dp)) {
-                mentions.forEach { m -> MentionChip(vm, m.name, m.logo) }
+                mentions.forEach { m -> MentionChip(vm, m.name, m.logo, m.kind) }
             }
         }
         // 附件：图片显示缩略图，其他文件显示文件名
@@ -2811,9 +2811,11 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
         val lineStart = beforeCursor.lastIndexOf('\n') + 1
         var i = beforeCursor.length - 1
         var found = -1
-        while (i >= lineStart && beforeCursor.length - i <= 40) {
+        while (i >= lineStart && beforeCursor.length - i <= 200) {
             val ch = beforeCursor[i]
-            if ((ch == '/' || ch == '@' || ch == '＠') && (i == lineStart || beforeCursor[i - 1].isWhitespace())) { found = i; break }
+            // 超过 40 个字就不当成搜索了，除非在 @ 后面写的是盘符路径
+            val near = beforeCursor.length - i <= 40 || beforeCursor.startsWith(":/", i + 2) || beforeCursor.startsWith(":\\", i + 2)
+            if (near && (ch == '/' || ch == '@' || ch == '＠') && (i == lineStart || beforeCursor[i - 1].isWhitespace())) { found = i; break }
             i--
         }
         if (found >= 0) found else beforeCursor.lastIndexOfAny(charArrayOf(' ', '\n', '\t')) + 1
@@ -2835,7 +2837,15 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
     val rules by vm.rules.collectAsState()
     var openGroup by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(triggerQuery) { if (triggerQuery.isNotBlank()) openGroup = null }
-    val hints = remember(triggerChar, triggerQuery, skills, rules, connectors, projects, openGroup) {
+    // @ 后面的字拿去电脑上搜文件：停止输入 0.2 秒再搜，关掉提示框就清空
+    var fileHits by remember { mutableStateOf<List<com.local.agremote.FileHit>>(emptyList()) }
+    val fileQuery = if (triggerChar == '@' && vm.prefs.mentionFiles) activeToken.drop(1).trim() else null
+    LaunchedEffect(id, fileQuery) {
+        if (fileQuery == null) { fileHits = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(200)
+        fileHits = vm.searchFiles(fileQuery)
+    }
+    val hints = remember(triggerChar, triggerQuery, skills, rules, connectors, projects, openGroup, fileHits) {
         data class HintItem(
             val key: String,
             val label: String,
@@ -2886,14 +2896,23 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                 }
             }
             '@' -> buildList {
+                var byName = 0
                 connectors.orEmpty().filter { it.enabled }.filter { c ->
                     triggerQuery.isBlank() ||
                         normQuery(c.name).contains(triggerQuery) ||
                         normQuery(c.description).contains(triggerQuery) ||
                         normQuery(c.account).contains(triggerQuery)
+                }.sortedByDescending { normQuery(it.name).contains(triggerQuery) }.also { hits ->
+                    byName = hits.count { normQuery(it.name).contains(triggerQuery) }
                 }.forEach { c ->
                     add(HintItem("conn_${c.kind}_${c.key}", "@${c.name}", c.description.ifBlank { c.account }, "@${c.name} ", connector = c,
                         logo = c.logo, showIcon = true))
+                }
+                // 文件排在名字对得上的扩展后面、只是简介里提到的扩展前面
+                fileHits.forEachIndexed { i, f ->
+                    val kind = if (f.isDir) "dir" else "file"
+                    add(byName + i, HintItem("file_${f.path}", f.name, f.dir, "", icon = kind, showIcon = true,
+                        connector = com.local.agremote.Connector(f.path, kind, f.name, "", "", true, null, "", false, "")))
                 }
                 skills.filter { sk ->
                     triggerQuery.isBlank() || normQuery(sk.name).contains(triggerQuery) || normQuery(sk.pluginName).contains(triggerQuery)
@@ -2942,7 +2961,9 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         Text(if (hintTr) tr("原文") else tr("翻译"))
                     }
                 }
-                LazyColumn(contentPadding = PaddingValues(bottom = 6.dp)) {
+                val hintList = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(triggerQuery, fileHits) { hintList.scrollToItem(0) } // 换了搜索内容就回到最上面
+                LazyColumn(state = hintList, contentPadding = PaddingValues(bottom = 6.dp)) {
                     items(hints, key = { it.key }) { hint ->
                         Row(
                             Modifier
@@ -2992,7 +3013,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (hint.desc.isNotBlank()) {
-                                val (descShown, _) = rememberGoogleTranslated(vm.zh(hint.desc), hintTr)
+                                val (descShown, _) = rememberGoogleTranslated(vm.zh(hint.desc), hintTr && !hint.key.startsWith("file_"))
                                 Text(
                                     descShown,
                                     Modifier.padding(top = 2.dp),
@@ -3125,7 +3146,7 @@ private fun InputBar(vm: AppViewModel, working: Boolean, id: String?, modelLabel
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         slashChips.forEach { cmd -> SlashChip(cmd, vm, skills.firstOrNull { "/${it.name}" == cmd }
                             ?: SLASH_COMMANDS.firstOrNull { it.cmd == cmd }?.let { com.local.agremote.Skill(it.cmd.drop(1), "", true, icon = "cmd:${it.cmd}") }) { vm.removeSlashChip(cmd) } }
-                        mentions.forEach { c -> MentionChip(vm, c.name, c.logo) { vm.removeMention(c) } }
+                        mentions.forEach { c -> MentionChip(vm, c.name, c.logo, c.kind) { vm.removeMention(c) } }
                     }
                 }
                 if (atts.isNotEmpty() && !voiceActive) {

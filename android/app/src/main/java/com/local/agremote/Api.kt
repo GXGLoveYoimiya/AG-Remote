@@ -47,7 +47,8 @@ data class Attachment(
 
 /** 已发出消息里带的附件（文件在电脑上，图片按需再取）。 */
 /** 消息里 @ 的连接器（插件），和电脑上输入框里的小标签一样。 */
-data class Mention(val name: String, val logo: String)
+/** kind：file / dir = 提及的文件或文件夹，其他是连接器 */
+data class Mention(val name: String, val logo: String, val kind: String = "")
 
 /** size = 字节数，电脑端知道时才有（0 = 不知道）。 */
 data class StepAttachment(val name: String, val mime: String, val path: String, val ref: String = "", val size: Long = 0)
@@ -65,6 +66,16 @@ data class PlanArtifact(
 data class ConvGroup(val id: String, val name: String, val sortOrder: Int = 0)
 
 data class FileDiffItem(val path: String, val name: String, val dir: String, val isArtifact: Boolean, val updated: String)
+
+/** 对话改过的一个文件；hunks 只有单独读这个文件时才有。 */
+data class FileChange(
+    val path: String, val name: String, val dir: String, val status: String, val additions: Int, val deletions: Int, val updated: String,
+    val unsupported: Boolean = false, val truncated: Boolean = false, val hunks: List<DiffHunk> = emptyList(),
+)
+data class DiffHunk(val oldStart: Int, val newStart: Int, val lines: List<String>)
+
+/** @ 提及时搜到的电脑文件 */
+data class FileHit(val path: String, val name: String, val dir: String, val isDir: Boolean)
 
 data class UsedSkillItem(val name: String, val path: String)
 
@@ -397,6 +408,22 @@ class Prefs(ctx: Context) {
     var notify: Boolean
         get() = sp.getBoolean("notify", true)
         set(v) = sp.edit().putBoolean("notify", v).apply()
+    /** 通知上直接回复 / 锁屏时隐藏通知内容 / 应用锁 / 审查页显示完整改动 / @ 提及文件（都默认关）。 */
+    var notifyReply: Boolean
+        get() = sp.getBoolean("notify_reply", false)
+        set(v) = sp.edit().putBoolean("notify_reply", v).apply()
+    var notifyPrivate: Boolean
+        get() = sp.getBoolean("notify_private", false)
+        set(v) = sp.edit().putBoolean("notify_private", v).apply()
+    var appLock: Boolean
+        get() = sp.getBoolean("app_lock", false)
+        set(v) = sp.edit().putBoolean("app_lock", v).apply()
+    var fullDiff: Boolean
+        get() = sp.getBoolean("full_diff", false)
+        set(v) = sp.edit().putBoolean("full_diff", v).apply()
+    var mentionFiles: Boolean
+        get() = sp.getBoolean("mention_files", false)
+        set(v) = sp.edit().putBoolean("mention_files", v).apply()
     /** 分项推送：需要你确认 / agent 完成（默认都开）。 */
     var notifyWaiting: Boolean
         get() = sp.getBoolean("notify_waiting", true)
@@ -849,6 +876,26 @@ class Api(private val prefs: Prefs) {
     suspend fun deleteQueued(id: String, messageId: String) {
         post("/api/conversations/$id/deleteQueued", JSONObject().put("messageId", messageId))
     }
+    /** 对话改过的文件；path 不为空时只取那个文件的完整差异。 */
+    suspend fun fileChanges(id: String, path: String = ""): List<FileChange> {
+        val a = call(req("/api/conversations/$id/diffs?path=" + java.net.URLEncoder.encode(path, "UTF-8")).build()).getJSONArray("files")
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+            val hs = o.optJSONArray("hunks") ?: JSONArray()
+            FileChange(o.optString("path"), o.optString("name"), o.optString("dir"), o.optString("status"),
+                o.optInt("additions"), o.optInt("deletions"), o.optString("updated"), o.optBoolean("unsupported"), o.optBoolean("truncated"),
+                (0 until hs.length()).map { hs.getJSONObject(it) }.map { h ->
+                    val ls = h.getJSONArray("lines")
+                    DiffHunk(h.optInt("oldStart"), h.optInt("newStart"), (0 until ls.length()).map { ls.getString(it) })
+                })
+        }
+    }
+
+    suspend fun searchFiles(query: String, cid: String, projectId: String): List<FileHit> {
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        val a = call(req("/api/files/search?q=${enc(query)}&cid=${enc(cid)}&project=${enc(projectId)}").build()).optJSONArray("files") ?: JSONArray()
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { FileHit(it.optString("path"), it.optString("name"), it.optString("dir"), it.optBoolean("isDir")) }
+    }
+
     suspend fun overview(id: String): OverviewData {
         val root = call(req("/api/conversations/$id/overview").build())
         val arts = root.optJSONArray("artifacts") ?: JSONArray()
@@ -1394,7 +1441,7 @@ class Api(private val prefs: Prefs) {
                 (0 until a.length()).map { a.getJSONObject(it).let { x -> StepAttachment(x.optString("name"), x.optString("mime"), x.optString("path"), x.optString("ref"), x.optLong("size")) } }
             },
             mentions = (o.optJSONArray("mentions") ?: JSONArray()).let { a ->
-                (0 until a.length()).map { a.getJSONObject(it).let { x -> Mention(x.optString("name"), x.optString("logo")) } }
+                (0 until a.length()).map { a.getJSONObject(it).let { x -> Mention(x.optString("name"), x.optString("logo"), x.optString("kind")) } }
             },
             startTime = o.optString("startTime"),
             additions = o.optInt("additions"),

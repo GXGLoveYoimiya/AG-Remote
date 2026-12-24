@@ -3,6 +3,9 @@ package com.local.agremote.ui
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.TextFields
@@ -207,6 +210,26 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, startPage: String = "ma
                                 else -> tr("跟随全局")
                             }
                             ListRow(tr("沙盒模式"), Icons.Rounded.Security, value = sandboxSummary) { page = "sandbox" }
+                            CardDivider()
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            var lock by remember { mutableStateOf(vm.prefs.appLock) }
+                            ListRow(tr("应用锁"), Icons.Rounded.Lock, desc = tr("离开超过 1 分钟后，再打开要验证指纹或锁屏密码"),
+                                end = RowEnd.Toggle(lock) {
+                                    if (it && !com.local.agremote.AppLock.deviceSecure(ctx)) vm.showToast("请先在系统设置里设好锁屏密码")
+                                    else { com.local.agremote.AppLock.unlock(); lock = it; vm.prefs.appLock = it }
+                                })
+                        }
+                    }
+                    item { SectionLabel(tr("对话")) }
+                    item {
+                        CardGroup {
+                            var files by remember { mutableStateOf(vm.prefs.mentionFiles) }
+                            ListRow(tr("@ 提及文件"), Icons.Rounded.AlternateEmail, desc = tr("输入 @ 时可以搜索并选择电脑上的文件"),
+                                end = RowEnd.Toggle(files) { files = it; vm.prefs.mentionFiles = it })
+                            CardDivider()
+                            var full by remember { mutableStateOf(vm.prefs.fullDiff) }
+                            ListRow(tr("显示完整改动"), Icons.Rounded.Difference, desc = tr("审查时逐行对比每个文件改动前后的内容"),
+                                end = RowEnd.Toggle(full) { full = it; vm.prefs.fullDiff = it })
                         }
                     }
                     item { SectionLabel(tr("外观")) }
@@ -577,6 +600,14 @@ private fun NotifySettings(vm: AppViewModel) {
                 CardDivider(indent = false)
                 ListRow(tr("agent 完成"), desc = tr("对话运行结束时推送最后的回复"),
                     end = RowEnd.Toggle(done) { done = it; vm.prefs.notifyDone = it })
+                CardDivider(indent = false)
+                var reply by remember { mutableStateOf(vm.prefs.notifyReply) }
+                ListRow(tr("在通知里回复"), desc = tr("agent 完成的通知上可以直接输入回复"),
+                    end = RowEnd.Toggle(reply) { reply = it; vm.prefs.notifyReply = it })
+                CardDivider(indent = false)
+                var hide by remember { mutableStateOf(vm.prefs.notifyPrivate) }
+                ListRow(tr("锁屏时隐藏内容"), desc = tr("锁屏上的通知不显示对话标题和回复内容"),
+                    end = RowEnd.Toggle(hide) { hide = it; vm.prefs.notifyPrivate = it })
                 CardDivider(indent = false)
                 ListRow(tr("后台连接"), desc = tr("保持和电脑连接的常驻通知，点此在系统设置里隐藏")) {
                     runCatching {

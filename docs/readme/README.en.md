@@ -8,6 +8,8 @@
 
 > Unofficial project, not affiliated with Google. It talks to Antigravity's local, undocumented API, which may change between versions. It is intended solely for personal remote control of an official Antigravity installation on your own PC over a private network — not for API reverse proxying, account sharing, or any commercial use.
 
+> **Maintenance status:** Google now offers an official Antigravity mobile app, so this project may not receive further updates and may stop being maintained at any time. If an Antigravity update breaks compatibility, it may not be fixed.
+
 ## Screenshots
 
 **Chat**
@@ -68,9 +70,10 @@ The phone and the PC connect over [Tailscale](https://tailscale.com/); nothing g
 - **Undo**: take back your own message, optionally reverting the file changes too.
 - **Side questions**: ask something on the side, with the current chat as context, without interrupting it.
 - **Sub-agents**: see them in the overview, open one as a full chat, stop one or all of them.
+- **Review**: see every file the conversation changed, line by line before and after (turn on "Show full changes" in Settings).
 
 ### Input
-- Camera, photo and file attachments; `@`-mention plugins.
+- Camera, photo and file attachments; `@`-mention plugins; with "Mention files with @" on in Settings, you can also search for and mention files on your PC, or type a path to browse folder by folder.
 - `/` slash menu: Antigravity's built-in commands (such as `/plan` and `/goal`) plus skills and rules exactly as in the PC's Customizations, with icons from their plugin.
 - Voice input (using Antigravity's own speech recognition) and **live voice conversations** with Antigravity.
 - Messages sent while the agent is running are queued and go out when the current turn ends.
@@ -97,7 +100,8 @@ The phone and the PC connect over [Tailscale](https://tailscale.com/); nothing g
 - Watch Antigravity's browser on the PC as a continuous video stream with four quality levels, and control it with a virtual mouse.
 
 ### More
-- **Notifications** when the agent finishes or needs your approval, each with its own switch.
+- **Notifications** when the agent finishes or needs your approval, each with its own switch. You can reply right from the notification, and hide chat content on the lock screen.
+- **App lock**: after 1 minute away, opening the app asks for your fingerprint or screen lock.
 - **Appearance**: a Claude-style default theme, plus Material You and Miuix; custom accent color; import your own font.
 - **Auto update**: the app checks for new versions on launch and installs them in one tap; the PC service updates from its pairing page.
 - **11 languages**: 简体中文, 繁體中文（台灣）, 繁體中文（香港）, 日本語, English, 한국어, Español, Français, Deutsch, Русский, Português.
